@@ -334,7 +334,7 @@ The menu and /help use the same command list in [knowledge.js](./knowledge.js). 
 
 A36 Labs connects founders, developers, investors and technology communities. Find hackathons, meetups, founder gatherings and ecosystem programs on [A36 Events](https://a36labs.com/events). Join the [Telegram community](https://t.me/A36Global) or subscribe to [A36 Signal](https://a36signal.substack.com) for updates.
 
-[A36 Earn](https://earn.a36labs.com) lists grants, milestone-based grants, bounties and other builder opportunities. Sponsors independently select winners, approve submissions and handle payouts. A36 Radar covers technology and industry news on the [official channel](https://t.me/A36Labs). Base Layer features founders, builders and investors. Milo points to official resources without claiming to know live listings, schedules or news.
+[A36 Earn](https://earn.a36labs.com) lists grants, milestone-based grants, bounties and other builder opportunities. Sponsors independently select winners, approve submissions and handle payouts. A36 Radar covers technology and industry news on the [official channel](https://t.me/A36Labs). Base Layer features founders, builders and investors. By default Milo points to official resources. Only an explicitly enabled /news command reads recent stories.
 
 ## Administrator commands
 
@@ -429,6 +429,39 @@ Use `/forgetme` in the linked group to clear your individual context and follow-
 ## Free-tier behavior
 
 Irrelevant ordinary messages skip persistent markers and conversation storage. The Worker caches configuration reads within one invocation. Actionable updates still use 24-hour KV markers. Greetings and milestone replies also use KV cooldowns. Repeated public commands and related answers share a 15-second cooldown per member, topic and action in a bounded local cache of 512 entries per binding. It stores identifiers and deadlines only. Entries can be evicted or lost on restart. Privacy commands bypass cooldowns. KV and local caches provide best-effort suppression across requests. Concurrent Workers can duplicate sends or race on counters.
+
+## Optional private Radar reader
+
+Disabled by default. Only a literal `NEWS_READ_ENABLED="true"` enables the
+/news lookup. Leave production unbound. A future reviewed example for Milo
+would include these Wrangler settings.
+
+```json
+{
+  "vars": {"NEWS_READ_ENABLED": "true"},
+  "services": [{"binding": "NEWS_READER", "service": "a36-news-reader"}]
+}
+```
+
+Give Milo no D1 access, publisher configuration or ingestion keys. The
+reader must remain private, with its own current publisher permissions.
+The only request is a fixed GET to `https://a36-news-reader/v1/news/recent`
+through the binding. No user input, identity, webhook headers or history
+are forwarded. There is no public network fallback. Milo explicitly enables the `fetch_redirect_error` compatibility flag
+to preserve rejection of redirects in authenticated outbound requests.
+The local integration harness uses the checked-in compatibility settings.
+
+Existing General, Radar and private owner restrictions, pauses, cooldowns
+and deduplication still apply. /radar and conversational questions keep
+official answers. A disabled /news keeps its official answer too. When
+enabled, missing bindings, reader errors, malformed responses, timeouts
+(two seconds), generation age outside 0–2,699 seconds or expired results
+give an unavailable reply and the official channel. A fresh empty result
+is explicit. Compact JSON is capped at 32 KiB. Up to three whole stories
+fit within 3,900 UTF-16 units with an omission notice if needed.
+
+Each eligible command adds at most one service request. No new KV keys,
+AI calls, conversation storage, previews or scheduled activity are added.
 
 ## Future integration contracts
 

@@ -5,6 +5,7 @@
   "name": "a36-milo",
   "main": "worker.js",
   "compatibility_date": "2026-07-31",
+  "compatibility_flags": ["fetch_redirect_error"],
 
   // Preserve variables already configured in Cloudflare.
   "keep_vars": true,

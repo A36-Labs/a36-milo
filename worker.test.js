@@ -481,3 +481,172 @@ test("unlinked and foreign destinations cannot receive threaded answers or posts
   assert.equal(calls.at(-1).body.chat_id,42);
   assert.match(calls.at(-1).body.text,/not linked/);
 });
+
+const newsTime = 1800000000;
+function story(n=1) {
+  return {id:String(n).padStart(64,"0"),published:newsTime,expires_at:newsTime+50400,
+    changed_at:newsTime,headline:"<Acme> ships @acme/sdk",summary:"New release & examples",
+    category:"Open Source & DevTools",source:"Public Journal",url:"https://journal.example/story/"+n,
+    verification:"single-source",independently_verified:false,update_kind:null,correction:false};
+}
+function newsFixture(t) {
+  const f=fixture(t);
+  t.mock.method(Date,"now",()=>newsTime*1000);
+  const data={version:1,generated_at:newsTime,stories:[story()]};
+  const requests=[];
+  Object.assign(f.env,{NEWS_READ_ENABLED:"true",TOPIC_RADAR_ID:"17",INTERACTIVE_AI_ENABLED:"true",
+    NEWS_READER:{fetch(url,init) {
+      requests.push({url,init});
+      return Response.json(data);
+    }}});
+  return {...f,data,requests};
+}
+
+test("news stays official when disabled, /radar and ordinary questions never request stories",async t=>{
+  const {env,requests,send,calls}=newsFixture(t);
+  for (const [i,flag] of [undefined,"false",true].entries()) {
+    env.NEWS_READ_ENABLED=flag;
+    await send("/news",dm,i);
+  }
+  env.NEWS_READ_ENABLED="true";
+  await send("/radar",dm,4);
+  await send("Any funding news?",{from:{id:33}},5);
+  assert.equal(requests.length,0);
+  assert.equal(calls.length,5);
+  assert.ok(calls.every(c=>c.body.text===calls[0].body.text && c.body.text.includes("https://t.me/A36Labs")));
+});
+
+test("news respects authentication, community, pause, topic and owner gates",async t=>{
+  const {db,requests,send,calls,post}=newsFixture(t);
+  await post({update_id:0},"bad");
+  await send("/news",{chat:{type:"supergroup",id:-11}});
+  await send("/news",thread(99),2);
+  await send("/news",thread(5),3);
+  await send("/news",{chat:{type:"private",id:9}},4);
+  db.set("config:paused","true");
+  await send("/news",thread(17),5);
+  assert.equal(requests.length,0);
+  assert.deepEqual(calls.map(c=>c.method),["leaveChat"]);
+});
+
+test("fixed private GET, deterministic threaded replies, no AI, followup or personal data",async t=>{
+  const {requests,send,calls,data,db,reads}=newsFixture(t);
+  data.stories.push({...story(2),update_kind:"corrected",correction:true},
+    {...story(3),update_kind:"developing",verification:"multiple reports, independence unknown"});
+  await send("/news@testbot private argument",thread(17));
+  await send("/news",thread(17),2);
+  await send("/radar",thread(17),3);
+  await send("/news",dm,4);
+  await send("/news",dm,4);
+  await send("/news",thread(3),5);
+  assert.equal(requests.length,3);
+  for (const {url,init} of requests) {
+    assert.equal(url,"https://a36-news-reader/v1/news/recent");
+    assert.deepEqual(Object.keys(init).sort(),["method","redirect","signal"]);
+    assert.equal(init.method,"GET");
+    assert.equal(init.redirect,"manual");
+  }
+  assert.deepEqual(calls.map(c=>c.body.message_thread_id),[17,undefined,3]);
+  for (const {body,method} of calls) {
+    assert.equal(method,"sendMessage");
+    assert.equal(body.link_preview_options.is_disabled,true);
+    assert.equal(body.parse_mode,undefined);
+    assert.match(body.text,/2027-01-15 08:00:00 UTC/);
+    assert.match(body.text,/Correction · <Acme>/);
+    assert.match(body.text,/developing · <Acme>/);
+    assert.match(body.text,/Public Journal · single-source/);
+    assert.match(body.text,/multiple reports, independence unknown/);
+    for(const r of data.stories) assert.ok(body.text.includes(r.url));
+    assert.ok(!body.text.includes("private argument"));
+  }
+  assert.ok([...db.keys()].every(k=>k.startsWith("telegram:update:")));
+  assert.ok(!reads.some(k=>/context|followup|usage:ai/.test(k)));
+});
+
+test("missing or failing reader never uses public fetch",async t=>{
+  const {env,send,calls}=newsFixture(t);
+  const bindings=[null,{}, {fetch:()=>{throw new Error("sensitive-marker");}},
+    {fetch:()=>Response.json({error:"sync_unavailable"},{status:503})}];
+  for(const [i,binding] of bindings.entries()){
+    env.NEWS_READER=binding;
+    await send("/news",dm,i);
+  }
+  assert.equal(calls.length,bindings.length);
+  assert.ok(calls.every(c=>c.method==="sendMessage" && /unavailable.*\n.*t\.me\/A36Labs/.test(c.body.text)));
+});
+
+test("fresh empty, inclusive expiry and 45-minute freshness boundary",async t=>{
+  const {send,calls,data}=newsFixture(t);
+  data.generated_at=newsTime-2699;
+  data.stories=[];
+  await send("/news",dm,1);
+  assert.match(calls.at(-1).body.text,/No recent stories/);
+  const row={...story(),published:newsTime-50400,expires_at:newsTime,changed_at:data.generated_at};
+  data.stories=[row];
+  await send("/news",dm,2);
+  assert.ok(calls.at(-1).body.text.includes(row.url));
+  row.published--; row.expires_at--;
+  await send("/news",dm,3);
+  assert.match(calls.at(-1).body.text,/unavailable/);
+  data.stories=[];
+  data.generated_at--;
+  await send("/news",dm,4);
+  assert.match(calls.at(-1).body.text,/unavailable/);
+});
+
+test("invalid story or generation rejects the whole response",async t=>{
+  const {send,env,calls,data}=newsFixture(t);
+  const invalid=[{...data,version:2},{...data,generated_at:newsTime+1},{...data,policy:[]},
+    {...data,stories:[story(),story()]},{...data,stories:[story(2),story()]},
+    {...data,stories:[1,2,3,4].map(story)}];
+  for(const patch of [{url:"http://journal.example/x"},{url:"https://journal.example/%40secret"},
+    {url:"https://journal.example/token%3Dx"},{source:"private@example.org"},{summary:"token=private"},
+    {headline:"bad\ntext"},{row_digest:"hidden"},{category:"unknown"},{published:newsTime+301},
+    {changed_at:newsTime+1},{independently_verified:true},{correction:true},{verification:"confirmed"}]){
+    invalid.push({...data,stories:[story(),{...story(2),...patch}]});
+  }
+  for(const [i,bad] of invalid.entries()){
+    env.NEWS_READER.fetch=()=>Response.json(bad);
+    await send("/news",dm,i);
+    assert.match(calls.at(-1).body.text,/unavailable/);
+  }
+});
+
+test("malformed, duplicate-key and oversized streamed news responses are rejected",async t=>{
+  const {env,send,calls,data}=newsFixture(t);
+  const headers={"Content-Type":"application/json"};
+  const raw=JSON.stringify(data);
+  const cases=[new Response(raw),new Response("{",{headers}),new Response(Uint8Array.of(255),{headers}),
+    new Response(null,{status:302,headers:{Location:"https://redirect.example"}}),
+    new Response(raw.replace('{"version"', '{"version":2,"version"'),{headers}),
+    new Response(raw,{headers:{...headers,"Content-Length":"32769"}}),
+    new Response(new ReadableStream({pull(c){c.enqueue(new Uint8Array(8192));}}),{headers})];
+  for(const [i,response] of cases.entries()){
+    env.NEWS_READER.fetch=()=>response;
+    await send("/news",dm,i);
+    assert.match(calls.at(-1).body.text,/unavailable/);
+  }
+});
+
+test("timeout covers stalled body reading and aborts binding",async t=>{
+  const {env,send,calls}=newsFixture(t);
+  let signal;
+  env.NEWS_READER.fetch=(_,init)=>{
+    signal=init.signal;
+    return new Response(new ReadableStream({}),{headers:{"content-type":"application/json"}});
+  };
+  await send("/news",dm);
+  assert.ok(signal.aborted);
+  assert.match(calls[0].body.text,/unavailable/);
+});
+
+test("Telegram budget preserves complete links and discloses omitted stories",async t=>{
+  const {data,send,calls}=newsFixture(t);
+  data.stories=[1,2,3].map(i=>({...story(i),url:story(i).url+"a".repeat(1450)}));
+  await send("/news",dm);
+  const {text}=calls[0].body;
+  assert.ok(text.length<=3900);
+  assert.match(text,/Showing 2 of 3/);
+  assert.ok(text.includes(data.stories[1].url));
+  assert.ok(!text.includes(story(3).url));
+});

@@ -17,6 +17,7 @@
 
 import { A36_KNOWLEDGE, PUBLIC_COMMANDS, commandKey, knowledgeIntent, publicCommandReply, urls } from "./knowledge.js";
 import { incomingTopic, readTopics, relevant } from "./topics.js";
+import { recentNews } from "./news.js";
 
 const CFG = Object.freeze({
   MODEL: "gemini-3.5-flash-lite",
@@ -1323,6 +1324,12 @@ async function handleMessage(
         }
       );
 
+      return;
+    }
+
+    if (command.name === "news" && env.NEWS_READ_ENABLED === "true") {
+      const text = await recentNews(env.NEWS_READER, CFG.MAX_TEXT);
+      await sendReply(env, message, text, { disablePreview: true, saveFollowup: false });
       return;
     }
 
