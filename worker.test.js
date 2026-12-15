@@ -650,3 +650,278 @@ test("Telegram budget preserves complete links and discloses omitted stories",as
   assert.ok(text.includes(data.stories[1].url));
   assert.ok(!text.includes(story(3).url));
 });
+
+const hourMs = 3600000;
+const start = Date.UTC(2027,0,15,9);
+const slotKey = "news:briefing:v1:" + start/(3*hourMs);
+
+function briefingFixture(t) {
+  const f = fixture(t);
+  const {env,db,calls} = f;
+  const clock = {now:start};
+  t.mock.method(Date,"now",()=>clock.now);
+  db.set("config:daily_enabled","false");
+  db.set("config:holidays_enabled","false");
+  const data = {version:1, generated_at:start/1000, stories:[story()]};
+  const requests = [];
+  Object.assign(env, {NEWS_READ_ENABLED:"true", NEWS_BRIEFINGS_ENABLED:"true",
+    INTERACTIVE_AI_ENABLED:"true", NEWS_READER:{fetch(url,init) {
+      requests.push({url,init});
+      return Response.json(data);
+    }}});
+  const transport = {respond:()=>Response.json({ok:true,result:{message_id:17,chat:{id:-10}}})};
+  globalThis.fetch.mock.mockImplementation(async (url,options)=>{
+    const body = JSON.parse(options.body);
+    calls.push({url,method:url.split("/").pop(),body,redirect:options.redirect});
+    return transport.respond();
+  });
+  async function tick(scheduledTime=clock.now) {
+    const work = [];
+    await worker.scheduled({scheduledTime,cron:"30 * * * *"},env,{waitUntil:p=>work.push(p)});
+    await Promise.all(work);
+  }
+  function advance(ms=3*hourMs) {
+    clock.now += ms;
+    data.generated_at = Math.floor(clock.now/1000);
+  }
+  return {...f,data,requests,clock,tick,advance,transport};
+}
+
+test("briefings require both literal flags, binding, linked group, KV and Telegram",async t=>{
+  const {env,tick,calls,requests,writes}=briefingFixture(t);
+  for (const [key,value] of [["NEWS_BRIEFINGS_ENABLED",undefined],["NEWS_BRIEFINGS_ENABLED",true],
+    ["NEWS_BRIEFINGS_ENABLED","false"],["NEWS_READ_ENABLED","false"],["NEWS_READER",{}],
+    ["NEWS_READER",undefined],["TELEGRAM_BOT_TOKEN",""],["MILO_KV",null],
+    ["COMMUNITY_CHAT_ID","42"],["COMMUNITY_CHAT_ID",undefined]]) {
+    const old=env[key];
+    env[key]=value;
+    await tick();
+    env[key]=old;
+  }
+  assert.equal(requests.length+calls.length+writes.length,0);
+});
+
+test("pause and invalid or duplicated General topics prevent even reader calls",async t=>{
+  const {env,db,tick,requests,calls}=briefingFixture(t);
+  db.set("config:paused","true");
+  await tick();
+  db.delete("config:paused");
+  for (const value of [undefined,"5","-3","0","bad"]) {
+    env.TOPIC_GENERAL_ID=value;
+    await tick();
+  }
+  assert.equal(requests.length+calls.length,0);
+});
+
+test("UTC eligibility uses scheduled time, first hour only and no backfill",async t=>{
+  const {tick,requests,calls,clock,advance,data}=briefingFixture(t);
+  for (const time of [null,0,NaN,"0",start-1,start-3*hourMs,start+1]) await tick(time);
+  assert.equal(requests.length,0);
+  await tick(start);
+  assert.equal(calls.length,1);
+  advance(hourMs);
+  await tick();
+  advance(2*hourMs-1);
+  await tick();
+  assert.equal(requests.length,1);
+  advance(1);
+  await tick(start+1800000);
+  assert.equal(requests.length,1);
+  data.stories=[story(2)];
+  await tick(clock.now);
+  assert.equal(calls.length,2);
+});
+
+test("hourly :30 trigger, repeated and concurrent events share one attempt",async t=>{
+  const {env,advance,tick,requests,calls,db,reads,writes}=briefingFixture(t);
+  advance(1800000);
+  await Promise.all(Array.from({length:8},()=>tick()));
+  await tick();
+  env.MILO_KV={...env.MILO_KV}; // simulate another isolate seeing the persisted reservation
+  await tick();
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].url,"https://a36-news-reader/v1/news/recent");
+  assert.equal(requests[0].init.body,undefined);
+  assert.deepEqual(calls.map(c=>c.method),["sendMessage"]);
+  const {body}=calls[0];
+  assert.equal(body.chat_id,"-10");
+  assert.equal(body.message_thread_id,3);
+  assert.equal(body.link_preview_options.is_disabled,true);
+  assert.ok(!body.parse_mode && !body.reply_parameters);
+  assert.match(body.text,/Selected news · Synced 2027-01-15 09:30:00 UTC/);
+  assert.match(body.text,/Public Journal · single-source/);
+  assert.ok(body.text.includes(story().url));
+  const {attempt,items}=JSON.parse(db.get(slotKey));
+  assert.deepEqual(items,[[story().id,story().changed_at]]);
+  assert.equal(db.get(slotKey+":outcome"),attempt+":confirmed");
+  assert.equal(writes.length,2);
+  assert.ok(writes.every(w=>w.expirationTtl===64800));
+  assert.ok(!reads.some(key=>/context|followup|usage:ai/.test(key)));
+  assert.ok([...db.keys()].every(k=>k.startsWith("config:") || k.startsWith("news:briefing:v1:")));
+  assert.doesNotMatch(JSON.stringify([...db.values()]),/Acme|Journal|https|chat_id|message_id/);
+});
+
+test("KV coordination cannot fence independent stale readers",async t=>{
+  const {env,tick,calls}=briefingFixture(t);
+  await tick();
+  env.MILO_KV={...env.MILO_KV,get:async key=>key.startsWith("config:")?"false":null};
+  await tick();
+  assert.equal(calls.length,2); // documented distributed limitation
+});
+
+test("unchanged revisions stay suppressed and newer updates and corrections qualify",async t=>{
+  const {advance,tick,calls,data}=briefingFixture(t);
+  await tick();
+  advance();
+  await tick();
+  assert.equal(calls.length,1);
+  advance();
+  Object.assign(data.stories[0],{changed_at:data.generated_at,update_kind:"updated",summary:"Updated funding terms"});
+  await tick();
+  advance();
+  Object.assign(data.stories[0],{changed_at:data.generated_at,update_kind:"correction",correction:true,
+    verification:"multiple reports, independence unknown"});
+  await tick();
+  assert.equal(calls.length,3);
+  assert.match(calls[1].body.text,/updated · .*Acme/);
+  assert.match(calls[2].body.text,/Correction · .*Acme/);
+  assert.match(calls[2].body.text,/multiple reports, independence unknown/);
+});
+
+test("invalid, empty, unavailable and expired snapshots are silent",async t=>{
+  const {env,tick,calls,advance,data,writes}=briefingFixture(t);
+  for(const response of [
+    ()=>Response.json({...data,stories:[]}), ()=>Response.json({...data,generated_at:data.generated_at-2700}),
+    ()=>Response.json({...data,stories:[{...story(),correction:true}]}),
+    ()=>Response.json({},{status:503}), ()=>{throw new Error("sensitive-marker");},
+    ()=>Response.json(data),
+  ]) {
+    env.NEWS_READER.fetch=response;
+    await tick();
+    advance();
+  }
+  assert.equal(calls.length+writes.length,0);
+});
+
+test("definitive rejection closes its slot and permits later selection",async t=>{
+  const {tick,advance,db,calls,transport}=briefingFixture(t);
+  const success=transport.respond;
+  transport.respond=()=>Response.json({ok:false,error_code:429},{status:429});
+  await tick();
+  await tick();
+  assert.match(db.get(slotKey+":outcome"),/:failed$/);
+  transport.respond=success;
+  advance();
+  await tick();
+  assert.equal(calls.length,2);
+  assert.match(db.get("news:briefing:v1:"+(start/(3*hourMs)+1)+":outcome"),/:confirmed$/);
+});
+
+test("ambiguous sends remain held following timeout, server failure or invalid receipt",async t=>{
+  const {tick,advance,db,calls,transport,data,clock}=briefingFixture(t);
+  let index=0;
+  for(const respond of [()=>{throw new Error("sensitive-marker");},
+    ()=>Response.json({ok:false,error_code:500},{status:500}),()=>Response.json({ok:true,result:{}})]) {
+    const slot=Math.floor(clock.now/(3*hourMs));
+    data.stories=[{...story(++index),published:data.generated_at,expires_at:data.generated_at+50400}];
+    transport.respond=respond;
+    await tick();
+    assert.match(db.get("news:briefing:v1:"+slot+":outcome"),/:ambiguous$/);
+    await tick();
+    advance();
+    await tick();
+    assert.equal(calls.length,index);
+    advance();
+  }
+});
+
+test("lost outcome write leaves a hold and failed reservation prevents sending",async t=>{
+  const {env,tick,advance,db,calls,data}=briefingFixture(t);
+  const put=env.MILO_KV.put;
+  env.MILO_KV.put=(k,...args)=>{if(k.endsWith(":outcome")) throw new Error();return put(k,...args);};
+  await tick();
+  assert.ok(db.has(slotKey));
+  assert.equal(db.has(slotKey+":outcome"),false);
+  advance();
+  await tick();
+  assert.equal(calls.length,1);
+  advance();
+  data.stories=[story(2)];
+  env.MILO_KV.put=async()=>{throw new Error();};
+  await tick();
+  assert.equal(calls.length,1);
+});
+
+test("only complete included stories get delivery state, default General omits thread",async t=>{
+  const {env,data,tick,db,calls,advance}=briefingFixture(t);
+  env.TOPIC_GENERAL_ID="default";
+  data.stories=[1,2,3].map(n=>({...story(n),url:story(n).url+"a".repeat(1450)}));
+  await tick();
+  const {body}=calls[0];
+  assert.ok(body.text.length<=3900 && !("message_thread_id" in body));
+  assert.ok(body.text.includes(data.stories[1].url));
+  assert.ok(!body.text.includes(story(3).url));
+  assert.deepEqual(JSON.parse(db.get(slotKey)).items.map(([id])=>id),[story(1).id,story(2).id]);
+  advance();
+  await tick();
+  assert.ok(calls[1].body.text.includes(data.stories[2].url));
+  assert.ok(!calls[1].body.text.includes(story(1).url));
+});
+
+test("community relink or pause during retrieval prevents a send",async t=>{
+  const {env,db,tick,advance,calls}=briefingFixture(t);
+  delete env.COMMUNITY_CHAT_ID;
+  db.set("config:community_chat_id","-10");
+  const fetch=env.NEWS_READER.fetch;
+  env.NEWS_READER.fetch=(...args)=>{db.set("config:community_chat_id","-11");return fetch(...args);};
+  await tick();
+  advance();
+  env.NEWS_READER.fetch=(...args)=>{db.set("config:paused","true");return fetch(...args);};
+  await tick();
+  assert.equal(calls.length,0);
+});
+
+test("briefings coexist with daily prompt and do not change /news or /radar",async t=>{
+  const {env,db,tick,calls,requests,send}=briefingFixture(t);
+  db.set("config:daily_enabled","true");
+  env.COMMUNITY_UTC_OFFSET_MINUTES="0";
+  env.PROMPT_POST_HOUR_LOCAL=String(new Date(start).getUTCHours());
+  await tick();
+  await tick();
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(c=>c.body.message_thread_id===3));
+  await send("/news",dm);
+  await send("/radar",dm,2);
+  assert.equal(requests.length,2);
+  assert.match(calls[2].body.text,/A36 Radar · Synced/);
+  assert.match(calls[3].body.text,/official channel/);
+  assert.ok(calls.every(c=>c.method==="sendMessage"));
+});
+
+test("expiry while reserving skips Telegram and leaves an explicit skipped outcome",async t=>{
+  const {env,clock,data,tick,calls,db}=briefingFixture(t);
+  data.stories[0].published=data.generated_at-50400;
+  data.stories[0].expires_at=data.generated_at;
+  const put=env.MILO_KV.put;
+  env.MILO_KV.put=async (...args)=>{
+    await put(...args);
+    clock.now+=1000;
+  };
+  await tick();
+  assert.match(db.get(slotKey+":outcome"),/:skipped$/);
+  assert.equal(calls.length,0);
+});
+
+test("corrupt history fails closed and mismatched failure receipt cannot release an ambiguous attempt",async t=>{
+  const {db,tick,advance,calls,transport}=briefingFixture(t);
+  transport.respond=()=>Response.json({ok:true,result:{message_id:17,chat:{id:-10},message_thread_id:5}});
+  await tick();
+  assert.match(db.get(slotKey+":outcome"),/:ambiguous$/);
+  db.set(slotKey+":outcome","other:failed");
+  advance();
+  await tick();
+  db.set(slotKey,"broken");
+  advance();
+  await tick();
+  assert.equal(calls.length,1);
+});

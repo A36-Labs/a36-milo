@@ -463,15 +463,77 @@ fit within 3,900 UTF-16 units with an omission notice if needed.
 Each eligible command adds at most one service request. No new KV keys,
 AI calls, conversation storage, previews or scheduled activity are added.
 
+## Optional General news briefings
+
+Briefings are off by default. Leave production unbound. A future reviewed
+activation requires both `NEWS_BRIEFINGS_ENABLED="true"` and
+`NEWS_READ_ENABLED="true"`, the private `NEWS_READER` service, Telegram bot
+token, Milo KV, an authorized linked community and an explicit General
+destination. Only `TOPIC_GENERAL_ID="default"` permits an unthreaded send.
+Milo checks the linked destination and pause setting again after reserving.
+These settings still depend on KV visibility. No member data or AI is involved.
+
+The existing hourly trigger runs at minute 30. UTC windows start at 00, 03,
+06, 09, 12, 15, 18 and 21 hours and exclude the next start. Only an event
+scheduled in the first hour qualifies, normally at 00:30 through 21:30
+every three hours. The controller supplies epoch milliseconds. An event at
+03:00 belongs to the new window and 04:00 is ineligible. Accept a delayed
+event only within its original window. Reject missing or future timestamps.
+Never iterate over missed windows. Daily prompts and observances run first
+and keep their existing local-time settings.
+
+Each briefing selects from the same three most recent public stories as
+/news. The window controls delivery cadence. Earlier still-eligible stories
+may appear and older updates may fall outside the reader's top three.
+There is no claim of complete three-hour coverage. Empty, invalid, stale,
+expired and unavailable results stay silent. Links and stories stay whole.
+The synchronized time is the source generation. A strictly newer
+`changed_at` for the same ID is eligible as a revision. The reader's own
+correction and verification labels remain authoritative.
+
+### Delivery coordination
+
+- A local guard remembers the latest attempted window number per live KV
+  binding. It contains no article content. The window number is the scheduled
+  epoch milliseconds divided by 10,800,000, rounded down.
+- Before sending, write `news:briefing:v1:<window>` containing a random attempt
+  UUID and only the included canonical ID and revision-second pairs. Any
+  existing reservation closes that window. KV read errors, malformed history
+  or a failed reservation prevent the send.
+- A separate `:outcome` key joins the UUID to a status without a second
+  immediate write to the reservation key. A successful Telegram message
+  receipt for the linked destination is `confirmed`. A matching explicit
+  Telegram rejection (400, 401, 403, 404 or 429) is `failed`. A final
+  eligibility check can mark the attempt `skipped`. Only a matching failed
+  or skipped receipt releases stories for selection in a later window.
+- Timeouts, server errors and uncertain responses are `ambiguous`. Never
+  retry an uncertain send. Missing or mismatched outcomes also hold those
+  revisions. If a send or outcome write is interrupted, the reservation
+  alone suppresses replay. This can lose a briefing. No background replay
+  or catch-up runs.
+- Both keys expire after 18 hours. Check five prior windows to cover the
+  reader's 14-hour lifetime and five-minute future tolerance, including
+  delayed events. History applies across relinks and contains no chat IDs.
+  Per eligible event allow one reader request, up to eleven delivery-state
+  reads, two writes and one Telegram message, plus existing configuration
+  reads and the final recheck. Normally eight opportunities per day give
+  at most 16 additional writes without duplicate triggers. Skips before
+  reservation write nothing.
+
+KV has no atomic check-and-set here. Separate isolates can both see a missing
+reservation and send, or observe stale configuration. The local guard cannot
+coordinate them. Review this risk before activation. Strong single-writer
+coordination would require separately approved infrastructure. Telegram
+uncertainty still requires conservative holds.
+
 ## Future integration contracts
 
-The following data contracts are design notes only. No feed, shared store, extra cron job or topic-specific publisher runs in this release.
+The following contracts describe possible future extensions.
 
 | Future caller | Input and return value |
 | --- | --- |
 | Radar discovery | `discoverNews(sinceUtc)` returns verified items with stable ID, title, source URL, publication time in UTC and category. |
 | Shared news storage | `saveNews(items)` uses stable IDs for deduplication. `readNews(startUtc, endUtc)` returns items in a half-open UTC window. Store no Telegram member data. |
-| General briefing | `buildBriefing(items, windowStartUtc)` produces text with source links or no output for an empty three-hour window. Require an explicit General destination. |
 | Earn discovery | `discoverOpportunities()` returns verified ID, title, type, official URL and last verification time. Omit unverified listings. |
 | Topic announcements | `publishAnnouncement(topicName, text, publicationId)` must authorize the caller and resolve a verified name against the linked group. Reject unknown or missing destinations without fallback. |
 

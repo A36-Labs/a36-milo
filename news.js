@@ -42,14 +42,14 @@ function articleURL(url) {
 
 const timestamp = t => Number.isSafeInteger(t) && t > 0;
 
-function render(data, budget) {
+function validate(data) {
   exact(data, ["version","generated_at","stories"]);
   const {generated_at, stories} = data;
   const now = Math.floor(Date.now()/1000);
   check(data.version === 1 && timestamp(generated_at) && generated_at <= now &&
     now - generated_at < 2700 && Array.isArray(stories) && stories.length <= 3);
   const seen = new Set();
-  const blocks = stories.map((r,i) => {
+  stories.forEach((r,i) => {
     exact(r, fields);
     check(typeof r.id === "string" && /^[0-9a-f]{64}$/.test(r.id) && !seen.has(r.id));
     seen.add(r.id);
@@ -65,20 +65,33 @@ function render(data, budget) {
     plain(r.summary,320,true,true);
     plain(r.source,100);
     articleURL(r.url);
-    const label = r.correction ? "Correction" : r.update_kind;
-    return [[label, r.headline].filter(Boolean).join(" · "), r.summary,
-      [r.category,r.source,r.verification].join(" · "), r.url].filter(Boolean).join("\n");
   });
+  return data;
+}
+
+function block(r) {
+  const label = r.correction ? "Correction" : r.update_kind;
+  return [[label, r.headline].filter(Boolean).join(" · "), r.summary,
+    [r.category,r.source,r.verification].join(" · "), r.url].filter(Boolean).join("\n");
+}
+
+function render({generated_at, stories}, budget, briefing = false) {
   const stamp = new Date(generated_at*1000).toISOString().replace("T"," ").replace(".000Z"," UTC");
-  const header = "A36 Radar · Synced " + stamp;
-  if (!blocks.length) return header + "\nNo recent stories are available.\n" + official;
-  for (let n = blocks.length; n > 0; n--) {
-    const parts = [header,...blocks.slice(0,n)];
-    if (n < blocks.length) parts.push("Showing " + n + " of " + blocks.length + " results due to message length.\n" + official);
-    const text = parts.join("\n\n");
-    if (text.length <= budget) return text;
+  const header = (briefing ? "A36 Radar · Selected news · Synced " : "A36 Radar · Synced ") + stamp;
+  if (!stories.length) return {text:header + "\nNo recent stories are available.\n" + official, included:[]};
+  const blocks = stories.map(block);
+  // Prefer a complete prefix. Briefings can skip an unrenderable leading item.
+  for (let start = 0; start < (briefing ? stories.length : 1); start++) {
+    for (let end = stories.length; end > start; end--) {
+      const parts = [header,...blocks.slice(start,end)];
+      const count = end - start;
+      if (count < stories.length) parts.push("Showing " + count + " of " + stories.length +
+        " results due to message length.\n" + official);
+      const text = parts.join("\n\n");
+      if (text.length <= budget) return {text, included:stories.slice(start,end)};
+    }
   }
-  return header + "\nThe latest story exceeds the message limit.\n" + official;
+  return {text:header + "\nThe latest story exceeds the message limit.\n" + official, included:[]};
 }
 
 async function read(binding, signal) {
@@ -115,8 +128,8 @@ async function read(binding, signal) {
   }
 }
 
-export async function recentNews(binding, budget) {
-  if (typeof binding?.fetch !== "function") return unavailable;
+async function loadNews(binding) {
+  if (typeof binding?.fetch !== "function") return null;
   const controller = new AbortController();
   let timer;
   try {
@@ -126,11 +139,89 @@ export async function recentNews(binding, budget) {
         reject(new Error("News timeout"));
       }, 2000);
     });
-    return render(await Promise.race([read(binding, controller.signal), deadline]), budget);
+    return validate(await Promise.race([read(binding, controller.signal), deadline]));
   } catch {
     controller.abort();
-    return unavailable;
+    return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function recentNews(binding, budget) {
+  const data = await loadNews(binding);
+  return data ? render(data, budget).text : unavailable;
+}
+
+const hour = 3600000;
+const windowMs = 3 * hour;
+
+export function briefingWindow(scheduledTime) {
+  const now = Date.now();
+  if (!timestamp(scheduledTime) || scheduledTime > now || scheduledTime % windowMs >= hour) return null;
+  const slot = Math.floor(scheduledTime / windowMs);
+  return slot === Math.floor(now / windowMs) ? slot : null;
+}
+
+// One guard per live KV binding. Keep only the slot number, never news content.
+const lastSlot = new WeakMap();
+const reservationKey = slot => "news:briefing:v1:" + slot;
+const retention = {expirationTtl:18 * 3600};
+
+async function previousAttempt(kv, slot, stories) {
+  const key = reservationKey(slot);
+  const raw = await kv.get(key);
+  if (raw === null) return [];
+  check(typeof raw === "string" && raw.length <= 512);
+  const {attempt,items} = JSON.parse(raw);
+  check(typeof attempt === "string" && /^[0-9a-f-]{36}$/.test(attempt) &&
+    Array.isArray(items) && items.length > 0 && items.length <= 3);
+  const held = [];
+  for (const item of items) {
+    check(Array.isArray(item) && item.length === 2);
+    const [id,changed] = item;
+    check(typeof id === "string" && /^[a-f0-9]{64}$/.test(id) && timestamp(changed));
+    if (stories.some(r => r.id === id && r.changed_at <= changed)) held.push(id);
+  }
+  if (!held.length) return [];
+  // Missing, mismatched or uncertain receipts leave the reservation in force.
+  const receipt = await kv.get(key + ":outcome");
+  return receipt === attempt + ":failed" || receipt === attempt + ":skipped" ? [] : held;
+}
+
+export async function publishBriefing(env, slot, budget, send) {
+  const kv = env.MILO_KV;
+  if (lastSlot.get(kv) >= slot) return;
+  lastSlot.set(kv, slot);
+  const key = reservationKey(slot);
+  if (await kv.get(key) !== null) return;
+  const data = await loadNews(env.NEWS_READER);
+  if (!data?.stories.length) return;
+
+  // A story can be eligible for 14 hours plus five minutes of publisher skew.
+  const previous = await Promise.all(Array.from({length:5}, (_,i) =>
+    previousAttempt(kv, slot-1-i, data.stories)));
+  const held = new Set(previous.flat());
+  const stories = data.stories.filter(r => !held.has(r.id));
+  const {text,included} = render({...data, stories}, budget, true);
+  if (!included.length) return;
+  const stillCurrent = () => {
+    const now = Date.now();
+    const seconds = Math.floor(now / 1000);
+    return Math.floor(now / windowMs) === slot && data.generated_at <= seconds &&
+      seconds - data.generated_at < 2700 && included.every(r => r.expires_at >= seconds);
+  };
+  if (!stillCurrent()) return;
+  const attempt = crypto.randomUUID();
+  const items = included.map(r => [r.id, r.changed_at]);
+  await kv.put(key, JSON.stringify({attempt,items}), retention);
+  let outcome;
+  try {
+    outcome = await send(text, stillCurrent);
+  } catch (error) {
+    outcome = error?.telegramRejected === true ? "failed" : "ambiguous";
+  }
+  // Separate keys avoid rapid writes to the same KV key. A failed final write
+  // leaves the pre-send hold intact, even if Telegram already accepted delivery.
+  await kv.put(key + ":outcome", attempt + ":" + outcome, retention);
 }

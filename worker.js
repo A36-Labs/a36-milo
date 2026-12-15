@@ -17,7 +17,7 @@
 
 import { A36_KNOWLEDGE, PUBLIC_COMMANDS, commandKey, knowledgeIntent, publicCommandReply, urls } from "./knowledge.js";
 import { incomingTopic, readTopics, relevant } from "./topics.js";
-import { recentNews } from "./news.js";
+import { briefingWindow, publishBriefing, recentNews } from "./news.js";
 
 const CFG = Object.freeze({
   MODEL: "gemini-3.5-flash-lite",
@@ -902,7 +902,7 @@ export default {
     ctx
   ) {
     ctx.waitUntil(
-      runScheduledTasks(invocation(env)).catch(() => {
+      runScheduledTasks(invocation(env), controller?.scheduledTime).catch(() => {
         console.error("Scheduled task failed");
       })
     );
@@ -3670,7 +3670,7 @@ async function leaveUnauthorizedChat(
   }
 }
 
-async function runScheduledTasks(env) {
+async function runScheduledTasks(env, scheduledTime) {
   if (env.topics?.general === undefined) return;
   if (
     await getBooleanSetting(
@@ -3706,6 +3706,27 @@ async function runScheduledTasks(env) {
       env
     );
   }
+
+  const slot = briefingWindow(scheduledTime);
+  if (slot === null || env.NEWS_BRIEFINGS_ENABLED !== "true" ||
+      env.NEWS_READ_ENABLED !== "true" || typeof env.NEWS_READER?.fetch !== "function" ||
+      !env.MILO_KV || !env.TELEGRAM_BOT_TOKEN) return;
+  const chatId = await getCommunityChatId(env);
+  if (!chatId) return;
+
+  await publishBriefing(env, slot, CFG.MAX_TEXT, async (text, stillCurrent) => {
+    // Refresh destination and pause settings after reader and reservation I/O.
+    const current = invocation(env);
+    if (current.topics?.general !== env.topics.general ||
+        chatId !== await getCommunityChatId(current) ||
+        await getBooleanSetting(current, "config:paused", false) || !stillCurrent()) return "skipped";
+    const data = await sendText(current, chatId, text, {disablePreview:true});
+    const result = data?.result;
+    const confirmed = data?.ok === true && Number.isSafeInteger(result?.message_id) &&
+      result.message_id > 0 && String(result.chat?.id) === chatId &&
+      (result.message_thread_id == null || result.message_thread_id === current.topics.general);
+    return confirmed ? "confirmed" : "ambiguous";
+  });
 }
 
 async function sendHolidayGreeting(env, force) {
@@ -5085,7 +5106,7 @@ async function sendText(
       options.replyMarkup;
   }
 
-  await tg(
+  return tg(
     env,
     "sendMessage",
     payload
@@ -5205,9 +5226,11 @@ async function tg(
     !response.ok ||
     !data.ok
   ) {
-    throw new Error(
-      `Telegram ${method} failed`
-    );
+    const error = new Error(`Telegram ${method} failed`);
+    // A transport failure, malformed reply or server error can follow a send.
+    error.telegramRejected = data?.ok === false && data.error_code === response.status &&
+      [400, 401, 403, 404, 429].includes(response.status);
+    throw error;
   }
 
   return data;
