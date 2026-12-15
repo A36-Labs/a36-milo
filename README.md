@@ -9,9 +9,7 @@
 
 **A36 Milo** is an intelligent Telegram community manager designed to help communities stay active, useful and welcoming.
 
-Milo can understand untagged conversations, respond in multiple languages, answer questions, remember short-term context, share verified organization information, welcome discussions, celebrate community milestones and automatically post scheduled prompts and technology observances.
-
-The project runs on Cloudflare Workers and uses Google Gemini for intelligent conversations.
+Milo runs on Cloudflare Workers. Commands, multilingual greetings, organization knowledge, milestones and scheduled posts work without Gemini. Interactive AI is off by default and limited to the owner's private chat when explicitly enabled.
 
 ## Built by
 
@@ -25,9 +23,7 @@ https://x.com/LakshDilliwal
 
 ## Why Milo?
 
-Most Telegram bots respond only to commands or mentions.
-
-Milo is designed to behave more like an active community manager. It can understand ongoing discussions, identify when someone needs help, continue follow-up conversations and join relevant chats without taking over the group.
+Milo can recognize common community requests and respond using verified information without storing a group transcript.
 
 It is useful for:
 
@@ -42,15 +38,11 @@ It is useful for:
 
 ## Features
 
-### Intelligent community conversations
+### Community replies
 
-- Responds to tagged and untagged messages
-- Understands normal conversational language
-- Continues follow-up conversations without requiring another tag
-- Detects questions, builder updates, milestones and help requests
-- Uses recent member and group context
-- Avoids replying to every message
-- Supports configurable engagement levels
+- Handles commands, greetings and selected questions using rules and stored knowledge
+- Preserves Telegram reply threads
+- Keeps group messages out of Gemini, including replies, mentions and follow-ups
 
 ### Multilingual greetings
 
@@ -136,7 +128,7 @@ Milo can answer verified questions about:
 ### Safety and access controls
 
 - Secrets remain inside Cloudflare
-- Private bot conversations can be limited to the administrator
+- Private bot conversations are limited to the configured administrator
 - Only one approved Telegram group can use the bot
 - Messages from other bots are ignored
 - Automatic channel forwards can be ignored
@@ -149,7 +141,7 @@ Milo can answer verified questions about:
 - **Cloudflare Workers** for serverless hosting
 - **Cloudflare Workers KV** for settings, context and persistent knowledge
 - **Telegram Bot API** for Telegram messaging
-- **Google Gemini API** for intelligent responses
+- **Google Gemini API** for optional private owner conversations
 - **JavaScript** with no external runtime dependencies
 
 ## Project structure
@@ -168,8 +160,6 @@ a36-milo/
 ├── CODE_OF_CONDUCT.md
 ├── SECURITY.md
 └── .github/
-    ├── workflows/
-    │   └── deploy.yml
     ├── PULL_REQUEST_TEMPLATE.md
     └── ISSUE_TEMPLATE/
 ```
@@ -179,11 +169,8 @@ a36-milo/
 Before deploying Milo, create:
 
 1. A Telegram bot through BotFather
-2. A Google Gemini API key
-3. A Cloudflare account
-4. A Cloudflare Worker
-5. A Cloudflare Workers KV namespace
-6. A Telegram community group
+2. A Cloudflare account with a Worker and KV namespace
+3. A Telegram community group
 
 ## Environment variables and secrets
 
@@ -194,7 +181,6 @@ Configure the following values in Cloudflare Workers.
 ```text
 TELEGRAM_BOT_TOKEN
 TELEGRAM_WEBHOOK_SECRET
-GEMINI_API_KEY
 ```
 
 ### Required variables
@@ -202,9 +188,7 @@ GEMINI_API_KEY
 ```text
 BOT_NAME
 BOT_USERNAME
-ADMIN_USERNAME
-DAILY_AI_LIMIT
-GEMINI_MODEL
+ADMIN_USER_ID
 ```
 
 Example values:
@@ -212,9 +196,8 @@ Example values:
 ```text
 BOT_NAME=Milo
 BOT_USERNAME=YourTelegramBotUsername
-ADMIN_USERNAME=YourTelegramUsername
-DAILY_AI_LIMIT=100
-GEMINI_MODEL=gemini-3.5-flash-lite
+ADMIN_USER_ID=<positive-decimal-Telegram-user-ID>
+INTERACTIVE_AI_ENABLED=false
 ```
 
 ### Required KV binding
@@ -228,17 +211,11 @@ Never commit real API keys, bot tokens, webhook secrets or Cloudflare credential
 
 ## Telegram bot configuration
 
-Inside BotFather:
+Create the bot in BotFather, allow group membership and add it to the intended community. Keep group privacy enabled for command-only use. Untagged greetings and milestone detection require delivery of ordinary messages. Review privacy and inform members before enabling that access. Milo does not need moderation permissions.
 
-1. Create a bot using `/newbot`
-2. Disable group privacy using `/setprivacy`
-3. Select the bot
-4. Choose **Disable**
-5. Allow the bot to join groups
-6. Add the bot to your Telegram community
-7. Promote it to administrator
+## Development isolation
 
-Milo does not need permission to delete messages, ban users or pin messages unless you intentionally add moderation features.
+The checked-in Wrangler configuration binds production KV. Use the offline test suite or local simulated KV. Never use remote production bindings for development. The configuration disables preview URLs on future deployments. Review existing preview routes separately. Any preview deployment needs its own Worker configuration, isolated KV, development bot and secrets, with production cron and webhook destinations excluded. A separate URL alone does not isolate data.
 
 ## Cloudflare deployment
 
@@ -253,38 +230,21 @@ Milo does not need permission to delete messages, ban users or pin messages unle
 7. Bind the KV namespace as `MILO_KV`
 8. Deploy the Worker
 
-### Register the Telegram webhook
+### Secure management and migration
 
-After deployment, open:
+Before upgrading, set `ADMIN_USER_ID` from a trusted record of the owner's numeric Telegram ID. Username matching and the legacy KV admin ID are ignored. Without this ID private access and group linking are disabled. Check the existing KV group link, knowledge and scheduled settings for unexpected changes. Optionally pin `COMMUNITY_CHAT_ID` to a negative decimal group ID to override KV.
 
-```text
-https://YOUR-WORKER.workers.dev/setup-webhook
-```
+Preserve the current valid Telegram webhook secret during the code upgrade. Verify the numeric ID with private /whoami and /status before retiring legacy settings. For rotation, prepare a coordinated Worker secret change and authorized registration at the verified canonical origin, then check delivery and pending updates. A mismatch causes 401 responses until both sides agree. Keep pending updates and restore both settings together if rollback is needed. Use a random secret of 32 or more URL-safe characters (letters, digits, hyphen and underscore). If the old public setup route may have been abused, review the webhook destination and rotate the secret during an authorized re-registration.
 
-A successful response should include:
+Management is optional. Generate `MANAGEMENT_TOKEN` independently from 32 random bytes encoded as unpadded base64url. Store it as a Worker secret and configure `WEBHOOK_ORIGIN` as a canonical HTTPS origin such as `https://milo.example.org` without a trailing slash. Send `Authorization: Bearer <management-token>` over HTTPS. Never use query strings. Management returns 401 for missing credentials, reuse of any configured API or webhook secret, or tokens outside 32–256 URL-safe characters with at least eight distinct characters.
 
-```json
-{
-  "ok": true,
-  "bot_privacy_disabled": true
-}
-```
+| Route | Purpose |
+| --- | --- |
+| POST /setup-webhook | Register the configured origin plus `/webhook` and refresh Telegram commands |
+| GET /webhook-info | Check registration, pending count and error flag |
+| GET /telegram-status | Check membership and privacy mode |
 
-Check the connection using:
-
-```text
-https://YOUR-WORKER.workers.dev/telegram-status
-```
-
-The response should show:
-
-```json
-{
-  "privacy_mode_disabled": true,
-  "community_administrator": true,
-  "should_receive_untagged_group_messages": true
-}
-```
+Public GET / and /health report liveness only. Telegram POST /webhook requires the Telegram secret header and JSON up to 256 KiB.
 
 ## Link the Telegram community
 
@@ -345,7 +305,7 @@ Cloudflare Cron Triggers use UTC. Milo applies its configured timezone offset in
 
 ## Administrator commands
 
-Administrator commands should normally be used in Milo’s private chat.
+Use administrator commands privately except for /chatid in the intended group.
 
 ```text
 /whoami
@@ -423,38 +383,15 @@ Administrator commands should normally be used in Milo’s private chat.
 /setengagement high
 ```
 
-## AI usage limits
+## Optional private AI and retention
 
-Milo includes an internal daily AI usage counter.
+Set `INTERACTIVE_AI_ENABLED` explicitly to the string `false` during migration. Wrangler preserves existing variables. Only the exact string `true` plus a nonblank `GEMINI_API_KEY` enables AI for the numeric owner's private chat. Review provider terms and data handling before activation. Leave the key absent for deterministic operation. Engagement settings cannot enable public AI.
 
-The default limit is:
+Optional `GEMINI_MODEL` and `DAILY_AI_LIMIT` control the model and approximate attempt budget (default 100 per UTC day). Failed attempts count. KV counters are non-atomic.
 
-```text
-100 AI responses per UTC date
-```
+Group text is processed for deterministic replies without passive transcript or follow-up storage. Legacy shared history is never read or sent to Gemini. Existing shared records normally expire two hours after the last write. Personal context and follow-ups expire after six hours and 30 minutes respectively. Private AI can refresh these personal windows. Wait for expiry or arrange an authorized purge before enabling private AI if old context must be excluded. Check for older Workers still writing to the same namespace.
 
-This is an application-level limit used to control usage. It is separate from Google Gemini’s own API quotas.
-
-Change the internal limit through the Cloudflare variable:
-
-```text
-DAILY_AI_LIMIT
-```
-
-## Privacy
-
-Milo stores limited short-term conversation context in Cloudflare Workers KV so it can continue recent conversations.
-
-Default behavior:
-
-- Member conversation context expires automatically
-- Group context expires automatically
-- Follow-up memory expires automatically
-- Members can use `/forgetme` to clear recent stored context
-- The bot does not require access to private messages from regular members
-- Administrator private messages are used for configuration
-
-Community operators should clearly disclose the use of automated community assistance and review applicable privacy requirements before deployment.
+Use `/forgetme` in the linked group to clear your individual context and follow-up keys, even while paused. It cannot selectively remove entries from old shared records. Review non-expiring legacy keys separately. Deduplication markers retain update IDs for 24 hours. Cooldowns may retain chat and user IDs. Disclose this processing to members.
 
 ## Security
 
@@ -466,12 +403,17 @@ Keep these values encrypted:
 TELEGRAM_BOT_TOKEN
 TELEGRAM_WEBHOOK_SECRET
 GEMINI_API_KEY
+MANAGEMENT_TOKEN
 CLOUDFLARE_API_TOKEN
 ```
 
 To report a security issue, follow the instructions in `SECURITY.md`.
 
 Do not publish security vulnerabilities in public GitHub issues.
+
+## Offline verification
+
+Run `node --check worker.js` and `npm test` with Node 22. Tests mock fetch and KV and need no credentials. See [security review](SECURITY-REVIEW.md) for limitations and capacity estimates.
 
 ## Contributing
 

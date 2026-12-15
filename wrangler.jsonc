@@ -9,9 +9,9 @@
   // Preserve variables already configured in Cloudflare.
   "keep_vars": true,
 
-  // Keep the public workers.dev URL and preview URLs enabled.
+  // Keep workers.dev enabled. Disable preview URLs for the production binding.
   "workers_dev": true,
-  "preview_urls": true,
+  "preview_urls": false,
 
   // Check hourly for scheduled prompts and observances.
   "triggers": {
@@ -32,8 +32,7 @@
   "secrets": {
     "required": [
       "TELEGRAM_BOT_TOKEN",
-      "TELEGRAM_WEBHOOK_SECRET",
-      "GEMINI_API_KEY"
+      "TELEGRAM_WEBHOOK_SECRET"
     ]
   },
 

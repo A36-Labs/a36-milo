@@ -149,14 +149,8 @@ vite.config.ts.timestamp-*
 .dev.vars.*
 !.dev.vars.example
 
-# Local environment files
-.env
-.env.*
-!.env.example
-
-# Wrangler local state
+# Wrangler local state and secret-file editor backups
 .wrangler/
-.dev.vars.production
-
-# Build output
-dist/
+.dev.vars~
+.env~
+*.swp

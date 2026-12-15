@@ -1,13 +1,17 @@
-# A36 Milo local-development secrets
-#
-# Copy this file:
-#   cp .dev.vars.example .dev.vars
-#
-# Replace the placeholder values inside .dev.vars.
-# Never commit the real .dev.vars file.
-
-TELEGRAM_BOT_TOKEN="replace_with_your_telegram_bot_token"
-
-TELEGRAM_WEBHOOK_SECRET="replace_with_a_random_webhook_secret"
-
-GEMINI_API_KEY="replace_with_your_gemini_api_key"
+# Copy to .dev.vars for isolated development. Empty credentials disable access.
+TELEGRAM_BOT_TOKEN=""
+TELEGRAM_WEBHOOK_SECRET=""
+# Optional owner-only private AI. Leave off for deterministic operation.
+INTERACTIVE_AI_ENABLED="false"
+GEMINI_API_KEY=""
+# Optional independent secret generated from 32 random bytes, base64url without padding.
+MANAGEMENT_TOKEN=""
+# Canonical HTTPS origin without trailing slash
+WEBHOOK_ORIGIN="https://milo.example.invalid"
+BOT_USERNAME="YourDevelopmentBot"
+BOT_NAME="Milo"
+# Positive decimal owner ID. Optional negative group ID overrides KV.
+ADMIN_USER_ID=""
+COMMUNITY_CHAT_ID=""
+DAILY_AI_LIMIT="10"
+GEMINI_MODEL="gemini-3.5-flash-lite"
