@@ -17,7 +17,7 @@
 
 import { A36_KNOWLEDGE, PUBLIC_COMMANDS, commandKey, knowledgeIntent, publicCommandReply, urls } from "./knowledge.js";
 import { incomingTopic, readTopics, relevant } from "./topics.js";
-import { briefingWindow, publishBriefing, recentNews } from "./news.js";
+import { askRadar, briefingWindow, publishBriefing, recentNews } from "./news.js";
 
 const CFG = Object.freeze({
   MODEL: "gemini-3.5-flash-lite",
@@ -1324,6 +1324,13 @@ async function handleMessage(
         }
       );
 
+      return;
+    }
+
+    if (command.name === "askradar") {
+      const enabled = env.ASK_RADAR_ENABLED === "true" && env.NEWS_READ_ENABLED === "true";
+      const text = await askRadar(enabled ? env.NEWS_READER : null, command.args, CFG.MAX_TEXT);
+      await sendReply(env, message, text, { disablePreview: true, saveFollowup: false });
       return;
     }
 

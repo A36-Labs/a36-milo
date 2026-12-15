@@ -28,7 +28,7 @@ const home = keyboard(["website", "events"], ["earn", "community"]);
 const links = Object.values(resources).map(([label, url]) => `${label}: ${url}`).join("\n");
 const aliases = {
   bounties: "earn", grants: "earn", opportunities: "earn",
-  partnerships: "partner", newsletter: "signal", news: "radar",
+  partnerships: "partner", newsletter: "signal", news: "radar", askradar: "radar",
 };
 
 const descriptions = {
@@ -39,6 +39,7 @@ const descriptions = {
   partnerships: "Discuss a partnership", signal: "Read A36 Signal",
   newsletter: "Subscribe to the newsletter", podcast: "Find the Base Layer podcast",
   radar: "Find A36 Radar updates", news: "Find technology and funding news",
+  askradar: "Search recent Radar stories with 1–3 keywords",
   today: "See today’s observance", links: "Official links and social accounts",
   rules: "Community guidelines", forgetme: "Clear your personal context",
   help: "List available commands",

@@ -1,6 +1,7 @@
 import { urls } from "./knowledge.js";
 
 const endpoint = "https://a36-news-reader/v1/news/recent";
+const searchEndpoint = "https://a36-news-reader/v1/news/search";
 const limit = 32768;
 const official = "A36 Radar · " + urls.channel;
 const unavailable = "Recent news is temporarily unavailable.\n" + official;
@@ -42,13 +43,25 @@ function articleURL(url) {
 
 const timestamp = t => Number.isSafeInteger(t) && t > 0;
 
-function validate(data) {
+// Match SQLite lower() on the reader, without locale-dependent case folding.
+const fold = value => value.replace(/[A-Z]/g, c => c.toLowerCase());
+
+function relevance(row, terms) {
+  if (!terms) return 0;
+  const headline = fold(row.headline);
+  const fields = [headline, fold(row.summary), fold(row.category), fold(row.source)];
+  check(terms.every(term => fields.some(field => field.includes(term))));
+  return terms.filter(term => headline.includes(term)).length;
+}
+
+function validate(data, terms) {
   exact(data, ["version","generated_at","stories"]);
   const {generated_at, stories} = data;
   const now = Math.floor(Date.now()/1000);
   check(data.version === 1 && timestamp(generated_at) && generated_at <= now &&
     now - generated_at < 2700 && Array.isArray(stories) && stories.length <= 3);
   const seen = new Set();
+  let previousScore;
   stories.forEach((r,i) => {
     exact(r, fields);
     check(typeof r.id === "string" && /^[0-9a-f]{64}$/.test(r.id) && !seen.has(r.id));
@@ -56,8 +69,6 @@ function validate(data) {
     check(timestamp(r.changed_at) && r.changed_at <= generated_at &&
       timestamp(r.published) && r.published <= generated_at + 300 &&
       r.expires_at === r.published + 50400 && r.expires_at >= now);
-    const prev = stories[i-1];
-    check(!prev || prev.published > r.published || (prev.published === r.published && prev.id < r.id));
     check(categories.has(r.category) && r.independently_verified === false &&
       ["single-source","multiple reports, independence unknown"].includes(r.verification) &&
       updates.has(r.update_kind) && r.correction === ["correction","corrected"].includes(r.update_kind));
@@ -65,6 +76,11 @@ function validate(data) {
     plain(r.summary,320,true,true);
     plain(r.source,100);
     articleURL(r.url);
+    const score = relevance(r, terms);
+    const prev = stories[i-1];
+    check(!prev || previousScore > score || (previousScore === score &&
+      (prev.published > r.published || (prev.published === r.published && prev.id < r.id))));
+    previousScore = score;
   });
   return data;
 }
@@ -75,9 +91,13 @@ function block(r) {
     [r.category,r.source,r.verification].join(" · "), r.url].filter(Boolean).join("\n");
 }
 
-function render({generated_at, stories}, budget, briefing = false) {
+function render({generated_at, stories}, budget, mode = "recent") {
+  const briefing = mode === "briefing";
   const stamp = new Date(generated_at*1000).toISOString().replace("T"," ").replace(".000Z"," UTC");
   const header = (briefing ? "A36 Radar · Selected news · Synced " : "A36 Radar · Synced ") + stamp;
+  if (!stories.length && mode === "search") {
+    return {text:header + "\nNo matching recent stories were found in Radar’s available coverage.\n" + official, included:[]};
+  }
   if (!stories.length) return {text:header + "\nNo recent stories are available.\n" + official, included:[]};
   const blocks = stories.map(block);
   // Prefer a complete prefix. Briefings can skip an unrenderable leading item.
@@ -94,8 +114,11 @@ function render({generated_at, stories}, budget, briefing = false) {
   return {text:header + "\nThe latest story exceeds the message limit.\n" + official, included:[]};
 }
 
-async function read(binding, signal) {
-  const response = await binding.fetch(endpoint, {method:"GET", redirect:"manual", signal});
+async function read(binding, signal, terms) {
+  const response = terms
+    ? await binding.fetch(searchEndpoint, {method:"POST", redirect:"manual", signal,
+        headers:{"Content-Type":"application/json"}, body:JSON.stringify({terms})})
+    : await binding.fetch(endpoint, {method:"GET", redirect:"manual", signal});
   check(!signal.aborted && response.status === 200 && !response.redirected &&
     response.headers.get("Content-Type") === "application/json" &&
     !response.headers.has("Content-Encoding"));
@@ -128,7 +151,7 @@ async function read(binding, signal) {
   }
 }
 
-async function loadNews(binding) {
+async function loadNews(binding, terms) {
   if (typeof binding?.fetch !== "function") return null;
   const controller = new AbortController();
   let timer;
@@ -139,7 +162,7 @@ async function loadNews(binding) {
         reject(new Error("News timeout"));
       }, 2000);
     });
-    return validate(await Promise.race([read(binding, controller.signal), deadline]));
+    return validate(await Promise.race([read(binding, controller.signal, terms), deadline]), terms);
   } catch {
     controller.abort();
     return null;
@@ -151,6 +174,18 @@ async function loadNews(binding) {
 export async function recentNews(binding, budget) {
   const data = await loadNews(binding);
   return data ? render(data, budget).text : unavailable;
+}
+
+export async function askRadar(binding, args, budget) {
+  const usage = "Use /askradar with 1–3 keywords, for example /askradar AI funding. Start each word with a letter and use up to 32 letters or digits.";
+  if (!args || args.length > 200 || /[\p{C}]/u.test(args)) return usage;
+  const terms = fold(args.normalize("NFC")).split(/ +/);
+  if (terms.length > 3 || new Set(terms).size !== terms.length ||
+      !terms.every(term => Array.from(term).length <= 32 && /^\p{L}[\p{L}\p{M}\p{Nd}]*$/u.test(term))) {
+    return usage;
+  }
+  const data = await loadNews(binding, terms);
+  return data ? render(data, budget, "search").text : unavailable;
 }
 
 const hour = 3600000;
@@ -203,7 +238,7 @@ export async function publishBriefing(env, slot, budget, send) {
     previousAttempt(kv, slot-1-i, data.stories)));
   const held = new Set(previous.flat());
   const stories = data.stories.filter(r => !held.has(r.id));
-  const {text,included} = render({...data, stories}, budget, true);
+  const {text,included} = render({...data, stories}, budget, "briefing");
   if (!included.length) return;
   const stillCurrent = () => {
     const now = Date.now();

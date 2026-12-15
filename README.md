@@ -276,7 +276,7 @@ Use verified Telegram thread IDs from the linked group. Read the numeric `messag
 | General | `TOPIC_GENERAL_ID` | Discussions, greetings, milestones, all commands, prompts and observances |
 | Earn | `TOPIC_EARN_ID` | /earn, /bounties, /grants, /opportunities |
 | Events | `TOPIC_EVENTS_ID` | /events and community programs |
-| Radar | `TOPIC_RADAR_ID` | /radar and /news |
+| Radar | `TOPIC_RADAR_ID` | /radar, /news and /askradar |
 | Signal | `TOPIC_SIGNAL_ID` | /signal and /newsletter |
 | Base Layer | `TOPIC_BASE_LAYER_ID` | /podcast |
 
@@ -323,6 +323,7 @@ Cloudflare Cron Triggers use UTC. Milo applies its configured timezone offset in
 /podcast
 /radar
 /news
+/askradar
 /today
 /links
 /rules
@@ -334,7 +335,7 @@ The menu and /help use the same command list in [knowledge.js](./knowledge.js). 
 
 A36 Labs connects founders, developers, investors and technology communities. Find hackathons, meetups, founder gatherings and ecosystem programs on [A36 Events](https://a36labs.com/events). Join the [Telegram community](https://t.me/A36Global) or subscribe to [A36 Signal](https://a36signal.substack.com) for updates.
 
-[A36 Earn](https://earn.a36labs.com) lists grants, milestone-based grants, bounties and other builder opportunities. Sponsors independently select winners, approve submissions and handle payouts. A36 Radar covers technology and industry news on the [official channel](https://t.me/A36Labs). Base Layer features founders, builders and investors. By default Milo points to official resources. Only an explicitly enabled /news command reads recent stories.
+[A36 Earn](https://earn.a36labs.com) lists grants, milestone-based grants, bounties and other builder opportunities. Sponsors independently select winners, approve submissions and handle payouts. A36 Radar covers technology and industry news on the [official channel](https://t.me/A36Labs). Base Layer features founders, builders and investors. By default Milo points to official resources. Recent news, keyword searches and scheduled briefings each require explicit configuration.
 
 ## Administrator commands
 
@@ -445,7 +446,7 @@ would include these Wrangler settings.
 
 Give Milo no D1 access, publisher configuration or ingestion keys. The
 reader must remain private, with its own current publisher permissions.
-The only request is a fixed GET to `https://a36-news-reader/v1/news/recent`
+The /news request is a fixed GET to `https://a36-news-reader/v1/news/recent`
 through the binding. No user input, identity, webhook headers or history
 are forwarded. There is no public network fallback. Milo explicitly enables the `fetch_redirect_error` compatibility flag
 to preserve rejection of redirects in authenticated outbound requests.
@@ -462,6 +463,40 @@ fit within 3,900 UTF-16 units with an omission notice if needed.
 
 Each eligible command adds at most one service request. No new KV keys,
 AI calls, conversation storage, previews or scheduled activity are added.
+
+## Optional Ask Radar
+
+`/askradar AI funding` searches the eligible Radar collection. The
+bot-qualified form also works. An empty or unsupported query returns usage
+without contacting the reader. This command shares /radar topic eligibility
+and the public cooldown with /news. It is available in General, Radar and
+the authorized owner's private chat. Ordinary conversation never triggers it.
+
+Enable search only after review. Both Milo and the private reader require
+`NEWS_READ_ENABLED="true"` and `ASK_RADAR_ENABLED="true"`. Milo also requires
+`NEWS_READER`. Production remains unbound. Milo sends only
+`{"terms":["ai","funding"]}` for the example through the private binding
+to `POST https://a36-news-reader/v1/news/search`. No Telegram identity,
+metadata or conversation history is forwarded. Keep request-body and SQL
+parameter logging disabled. Milo writes only existing update markers and
+stores no query, results or follow-up. No AI request or fallback fetch is used.
+
+Use one to three distinct keywords separated by spaces. Trimmed input is
+limited to 200 UTF-16 units before NFC normalization and ASCII lowercasing.
+Each keyword starts with a Unicode letter and contains up to 32 code points
+of letters, combining marks or decimal digits. Punctuation, wildcards and
+numeric-only identifiers are unsupported. All keywords must occur as literal
+substrings in the headline, summary, category or publisher. Non-ASCII case
+and accents must match the stored text exactly. Short words may also match
+inside longer ones.
+
+Milo checks all returned matches and their order. More headline keywords
+rank first, then newer publication time and ascending canonical ID. Up to
+three whole stories fit within the existing Telegram budget. A fresh miss
+describes Radar's available coverage. Reader failures use the official
+channel fallback. Each admitted search adds one private request and at
+most one reader SELECT over the bounded snapshot. No new KV keys or cron
+triggers are needed.
 
 ## Optional General news briefings
 

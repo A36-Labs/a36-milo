@@ -381,7 +381,7 @@ test("official commands, aliases, help and keyboards agree", async t => {
   const {request,calls,send} = fixture(t);
   await request("/setup-webhook","POST",auth);
   const menu = calls.find(c=>c.method==="setMyCommands").body.commands;
-  const expected = "start about community events earn grants bounties opportunities partner partnerships signal newsletter podcast radar news today links rules forgetme help".split(" ");
+  const expected = "start about community events earn grants bounties opportunities partner partnerships signal newsletter podcast radar news askradar today links rules forgetme help".split(" ");
   assert.deepEqual(menu.map(c=>c.command).sort(),expected.slice().sort());
   let id = 0;
   for (const command of expected) {
@@ -924,4 +924,155 @@ test("corrupt history fails closed and mismatched failure receipt cannot release
   advance();
   await tick();
   assert.equal(calls.length,1);
+});
+
+function askFixture(t) {
+  const f = newsFixture(t);
+  f.env.ASK_RADAR_ENABLED = "true";
+  return f;
+}
+
+test("Ask Radar requires both opt-ins and a private binding", async t=>{
+  const {env,send,calls,requests}=newsFixture(t);
+  await send("/askradar acme",dm);
+  env.ASK_RADAR_ENABLED=true;
+  await send("/askradar acme",dm,2);
+  env.ASK_RADAR_ENABLED="true";
+  env.NEWS_READ_ENABLED="false";
+  await send("/askradar acme",dm,3);
+  env.NEWS_READ_ENABLED="true";
+  delete env.NEWS_READER;
+  await send("/askradar acme",dm,4);
+  assert.equal(requests.length,0);
+  assert.equal(calls.length,4);
+  assert.ok(calls.every(c=>c.method==="sendMessage" && /unavailable.*\n.*t\.me\/A36Labs/.test(c.body.text)));
+});
+
+test("Ask Radar empty or unsupported arguments return usage locally",async t=>{
+  const {send,calls,requests}=askFixture(t);
+  let id=0;
+  for (const query of ["","one two three four","%","*","foo_bar","' OR 1=1","https://example.com",
+    "Acme acme","42","@private","a".repeat(33),"a"+" ".repeat(200)+"b","foo\nbar"]) {
+    await send("/askradar "+query,dm,++id);
+    assert.match(calls.at(-1).body.text,/Use \/askradar/);
+  }
+  assert.equal(requests.length,0);
+  assert.equal(calls.length,id);
+});
+
+test("Ask Radar posts only normalized keywords, no user data, AI or follow-up state",async t=>{
+  const {send,requests,data,calls,db,logs,reads}=askFixture(t);
+  Object.assign(data.stories[0],{headline:"Café 東京 <Acme>",correction:true,update_kind:"corrected",
+    verification:"multiple reports, independence unknown"});
+  await send("/askradar@testbot Cafe\u0301   東京 ACME",thread(17));
+  await send("/askradar ACME",dm,2);
+  assert.equal(requests.length,2);
+  const {url,init}=requests[0];
+  assert.equal(url,"https://a36-news-reader/v1/news/search");
+  assert.deepEqual(Object.keys(init).sort(),["body","headers","method","redirect","signal"]);
+  assert.equal(init.method,"POST");
+  assert.equal(init.redirect,"manual");
+  assert.deepEqual(init.headers,{"Content-Type":"application/json"});
+  assert.equal(init.body,JSON.stringify({terms:["café","東京","acme"]}));
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(c=>c.method==="sendMessage"));
+  const {body}=calls[0];
+  assert.equal(body.message_thread_id,17);
+  assert.equal(body.link_preview_options.is_disabled,true);
+  assert.equal(body.parse_mode,undefined);
+  assert.match(body.text,/Correction · Café 東京 <Acme>/);
+  assert.match(body.text,/Public Journal · multiple reports, independence unknown/);
+  assert.match(body.text,/2027-01-15 08:00:00 UTC/);
+  assert.ok(body.text.includes(story().summary) && body.text.includes(story().url));
+  assert.deepEqual([...db.keys()],["telegram:update:1","telegram:update:2"]);
+  assert.ok([...db.values()].every(v=>v==="1"));
+  assert.doesNotMatch(JSON.stringify([logs,reads]),/acme|東京|askradar|context|followup|usage:ai/i);
+});
+
+test("Ask Radar respects webhook, owner, link, topic, pause and bot guards",async t=>{
+  const {env,post,send,requests,calls,db}=askFixture(t);
+  await post({update_id:0},"bad");
+  const text="/askradar acme";
+  await send(text,{chat:{type:"supergroup",id:-11}});
+  await send(text,thread(5),2);
+  await send(text,thread(77),3);
+  await send(text,{chat:{type:"private",id:9}},4);
+  await send("/askradar@otherbot acme",{},5);
+  db.set("config:paused","true");
+  await send(text,thread(17),6);
+  db.delete("config:paused");
+  delete env.COMMUNITY_CHAT_ID;
+  await send(text,thread(3),7);
+  assert.equal(requests.length,0);
+  assert.deepEqual(calls.map(c=>c.method),["leaveChat"]);
+});
+
+test("Ask Radar suppresses concurrent duplicates and shares Radar cooldown",async t=>{
+  const {send,calls,requests}=askFixture(t);
+  await Promise.all([send("/askradar acme",thread(3)),send("/askradar acme",thread(3))]);
+  await send("/askradar journal",thread(3),2);
+  await send("/news",thread(3),3);
+  await send("/radar",thread(3),4);
+  await send("/askradar acme",dm,5);
+  await send("/askradar acme",dm,5);
+  assert.equal(requests.length,2);
+  assert.equal(calls.length,2);
+});
+
+test("search validates relevance and ranked order without relaxing recent news ordering",async t=>{
+  const {send,data,calls}=askFixture(t);
+  const old={...story(2),published:newsTime-60,expires_at:newsTime-60+50400};
+  const weak={...story(1),headline:"Another release",summary:"Acme"};
+  data.stories=[old,weak];
+  await send("/askradar acme",dm,1);
+  const text=calls[0].body.text;
+  assert.ok(text.includes(old.url) && text.indexOf(old.url)<text.indexOf(weak.url));
+  await send("/news",dm,2);
+  assert.match(calls[1].body.text,/unavailable/);
+  data.stories=[weak,old];
+  await send("/askradar acme",dm,3);
+  await send("/askradar unrelated",dm,4);
+  assert.ok(calls.slice(2).every(c=>c.body.text.includes("unavailable")));
+});
+
+test("Ask Radar distinguishes fresh no-match from stale, failed or malformed results",async t=>{
+  const {env,send,calls,data}=askFixture(t);
+  env.NEWS_READER.fetch=()=>Response.json({...data,stories:[]});
+  await send("/askradar acme",dm);
+  assert.match(calls[0].body.text,/No matching recent stories were found in Radar’s available coverage/);
+  const failures=[
+    ()=>Response.json({...data,generated_at:newsTime-2700,stories:[]}),
+    ()=>Response.json({...data,stories:[{...story(),published:newsTime-50401,expires_at:newsTime-1}]}),
+    ()=>Response.json({...data,unexpected:true}), ()=>Response.json({},{status:503}),
+    ()=>new Response("{",{headers:{"Content-Type":"application/json"}}),
+    ()=>new Response("x".repeat(32769),{headers:{"Content-Type":"application/json"}}),
+    ()=>{throw new Error("sensitive-marker");},
+  ];
+  for(const [i,fail] of failures.entries()){
+    env.NEWS_READER.fetch=fail;
+    await send("/askradar acme",dm,i+2);
+    assert.match(calls.at(-1).body.text,/unavailable.*\n.*t\.me\/A36Labs/);
+  }
+  assert.equal(calls.length,failures.length+1);
+});
+
+test("Ask Radar timeout aborts without public network fallback",async t=>{
+  const {env,send,calls}=askFixture(t);
+  let signal;
+  env.NEWS_READER.fetch=(_,init)=>{signal=init.signal;return new Promise(()=>{});};
+  await send("/askradar acme",dm);
+  assert.ok(signal.aborted);
+  assert.deepEqual(calls.map(c=>c.method),["sendMessage"]);
+  assert.match(calls[0].body.text,/unavailable/);
+});
+
+test("Ask Radar fits complete ranked results and source URLs in one Telegram message",async t=>{
+  const {data,send,calls}=askFixture(t);
+  data.stories=[1,2,3].map(n=>({...story(n),url:story(n).url+"a".repeat(1450)}));
+  await send("/askradar acme",dm);
+  const {text}=calls[0].body;
+  assert.ok(text.length<=3900);
+  assert.match(text,/Showing 2 of 3/);
+  assert.ok(text.includes(data.stories[0].url) && text.includes(data.stories[1].url));
+  assert.ok(!text.includes(story(3).url));
 });
