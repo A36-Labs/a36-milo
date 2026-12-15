@@ -15,6 +15,9 @@
  * https://github.com/A36Labs/a36-milo
  */
 
+import { A36_KNOWLEDGE, PUBLIC_COMMANDS, commandKey, knowledgeIntent, publicCommandReply, urls } from "./knowledge.js";
+import { incomingTopic, readTopics, relevant } from "./topics.js";
+
 const CFG = Object.freeze({
   MODEL: "gemini-3.5-flash-lite",
   THINKING_LEVEL: "minimal",
@@ -31,49 +34,6 @@ const CFG = Object.freeze({
   AI_TIMEOUT: 45_000,
   TELEGRAM_TIMEOUT: 20_000,
 });
-
-const A36_KNOWLEDGE = `
-A36 Labs is a global frontier technology ecosystem connecting people, ideas,
-communities and opportunities through events, partnerships, media and builder programs.
-
-Official A36 links and facts:
-- Website: https://a36labs.com
-- Events: https://luma.com/a36
-- Opportunities and A36 Earn: https://a36labs.com/earn
-- Partnerships: partnerships@a36labs.com
-- X: https://x.com/A36Labs
-- LinkedIn: https://linkedin.com/company/a36labs
-- Instagram: https://www.instagram.com/a36labs
-- YouTube: https://www.youtube.com/@a36labs
-- Telegram channel: https://t.me/A36Labs
-- Telegram global community: https://t.me/A36Global
-- Regional WhatsApp groups: https://chat.whatsapp.com/CdyFYIzDSMj17jWfGJGtkw
-- Discord for developers and builders: https://discord.gg/8rzpt4tCqE
-- A36 Signal newsletter: https://a36signal.substack.com/
-- Base Layer is the A36 Labs podcast featuring founders, builders and investors in frontier technology. It is distributed through YouTube, Spotify, Apple Podcasts and other podcast platforms.
-- A36 Cohort and A36 Residency are coming soon.
-- A36 Radar publishes concise updates about technology funding, venture capital, accelerators, AI, Web3, crypto, global markets and investments.
-- A36 Labs' line is: Build. Connect. Launch.
-`.trim();
-
-const PUBLIC_COMMANDS = [
-  ["start", "Meet Milo"],
-  ["about", "About A36 Labs"],
-  ["events", "See A36 events"],
-  ["earn", "Explore opportunities"],
-  ["partner", "Partner with A36 Labs"],
-  ["signal", "Read A36 Signal"],
-  ["podcast", "About Base Layer"],
-  ["radar", "Latest A36 updates"],
-  ["today", "Today’s observance"],
-  ["links", "Official A36 links"],
-  ["rules", "Community guidelines"],
-  ["forgetme", "Clear recent Milo context"],
-  ["help", "See what Milo can do"],
-].map(([command, description]) => ({
-  command,
-  description,
-}));
 
 const ADMIN_COMMANDS = new Set([
   "whoami",
@@ -107,66 +67,6 @@ const ADMIN_COMMANDS = new Set([
   "resume",
   "adminhelp",
 ]);
-
-const BUTTONS = Object.freeze({
-  home: {
-    inline_keyboard: [
-      [
-        {
-          text: "🌐 Website",
-          url: "https://a36labs.com",
-        },
-        {
-          text: "🗓 Events",
-          url: "https://luma.com/a36",
-        },
-      ],
-      [
-        {
-          text: "⚡ Opportunities",
-          url: "https://a36labs.com/earn",
-        },
-        {
-          text: "💬 Community",
-          url: "https://t.me/A36Global",
-        },
-      ],
-    ],
-  },
-
-  events: {
-    inline_keyboard: [
-      [
-        {
-          text: "Open A36 Events",
-          url: "https://luma.com/a36",
-        },
-      ],
-    ],
-  },
-
-  earn: {
-    inline_keyboard: [
-      [
-        {
-          text: "Explore A36 Earn",
-          url: "https://a36labs.com/earn",
-        },
-      ],
-    ],
-  },
-
-  radar: {
-    inline_keyboard: [
-      [
-        {
-          text: "Open A36 Labs Channel",
-          url: "https://t.me/A36Labs",
-        },
-      ],
-    ],
-  },
-});
 
 const GREETING_REPLIES = Object.freeze({
   en: {
@@ -911,8 +811,14 @@ function validWebhookSecret(secret) {
   return typeof secret === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(secret);
 }
 
+// Keep configuration reads local to one HTTP request or cron invocation.
+function invocation(env) {
+  return { ...env, topics: readTopics(env), settings: new Map() };
+}
+
 export default {
   async fetch(request, env, ctx) {
+    env = invocation(env);
     const { pathname } = new URL(request.url);
     if (request.method === "GET" && ["/", "/health"].includes(pathname)) {
       return json({ ok: true, status: "online" });
@@ -995,9 +901,7 @@ export default {
     ctx
   ) {
     ctx.waitUntil(
-      runScheduledTasks(
-        env
-      ).catch(() => {
+      runScheduledTasks(invocation(env)).catch(() => {
         console.error("Scheduled task failed");
       })
     );
@@ -1255,8 +1159,11 @@ async function processUpdate(update, env) {
       }
       if (!leave && !forward && (!text || message.from?.is_bot || message.via_bot || message.sender_chat)) return;
     }
+    const topic = message?.chat.type === "private"
+      ? "private" : incomingTopic(env.topics, message?.message_thread_id);
+    if (message && !leave && forward && topic !== "general") return;
     if (message && !leave && !forward) {
-      await handleMessage({ ...message, text }, env, key);
+      await handleMessage({ ...message, text }, env, key, topic);
       return;
     }
     if (!await claimUpdate(env, key)) return;
@@ -1277,7 +1184,8 @@ async function processUpdate(update, env) {
 async function handleMessage(
   message,
   env,
-  updateKey
+  updateKey,
+  topic
 ) {
   const originalText =
     String(
@@ -1317,6 +1225,13 @@ async function handleMessage(
     "private";
 
   const admin = isAdmin(message.from, env);
+  if (!topic) {
+    // Honor erasure silently even when a thread is unknown or misconfigured.
+    if (command?.name === "forgetme" && await claimUpdate(env, updateKey)) {
+      await clearMemberContext(env, message);
+    }
+    return;
+  }
 
   if (
     originalText.startsWith(
@@ -1360,7 +1275,12 @@ async function handleMessage(
 
   if (command) {
     if (!PUBLIC_COMMANDS.some(item => item.command === command.name)) return;
-    if (command.name !== "forgetme" && !admin && await getBooleanSetting(env, "config:paused", false)) return;
+    const key = commandKey(command.name);
+    if (!isPrivate && !relevant(topic, key)) return;
+    if (key !== "forgetme" && !isPrivate) {
+      if (!admin && await getBooleanSetting(env, "config:paused", false)) return;
+      if (!allowPublicReply(env, message, topic, key)) return;
+    }
     if (!await claimUpdate(env, updateKey)) return;
     if (
       command.name ===
@@ -1452,34 +1372,34 @@ async function handleMessage(
       botUsername
     );
 
-  const asksAboutA36 =
-    /\ba36(?:\s+labs)?\b/i.test(
-      originalText
-    );
-
-  const direct =
-    isPrivate ||
-    mentioned ||
-    namedMilo ||
-    repliedToMilo ||
-    asksAboutA36;
+  const direct = isPrivate || mentioned || namedMilo || repliedToMilo;
+  const question = direct || looksQuestion(originalText) ||
+    /^(any|please share|show me|looking for)\b/i.test(originalText);
+  const intent = question ? knowledgeIntent(cleanedText || originalText) : null;
+  if (!isPrivate && topic !== "general") {
+    // Other topics accept explicit commands and addressed, on-topic requests only.
+    if (!direct || !intent || !relevant(topic, intent)) return;
+  }
 
   const aiEnabled = canUseAi(env, message);
-  const greeting = detectGreeting(cleanedText);
-  const knowledgeReply = !greeting && (direct || looksQuestion(originalText))
-    ? await directKnowledgeReply(cleanedText || originalText, env)
-    : null;
-  const current = asksCurrentInformation(originalText);
-  const milestone = looksMilestone(originalText);
+  const greeting = !intent && detectGreeting(cleanedText);
+  let knowledgeReply = intent ? publicCommandReply(intent) : null;
+  if (!knowledgeReply && !greeting && question) {
+    knowledgeReply = await directKnowledgeReply(cleanedText || originalText, env);
+  }
+  const current = question && !knowledgeReply && asksCurrentInformation(originalText);
+  const milestone = (isPrivate || topic === "general") && looksMilestone(originalText);
 
   // Classify ordinary text before spending a persistent update marker.
   if (!aiEnabled && !greeting && !knowledgeReply && !current && !milestone) return;
   if (!admin && await getBooleanSetting(env, "config:paused", false)) return;
+  if (!isPrivate && (knowledgeReply || current) &&
+      !allowPublicReply(env, message, topic, intent || "answer")) return;
   if (!await claimUpdate(env, updateKey)) return;
 
   const pending = aiEnabled ? await getPendingFollowup(env, message) : null;
   if (
-    pending &&
+    pending && !knowledgeReply && !current &&
     (
       repliedToMilo ||
       !greeting
@@ -1511,19 +1431,7 @@ async function handleMessage(
   }
 
   if (greeting) {
-    const allowed =
-      direct ||
-      admin ||
-      (
-        await allowGreeting(
-          env,
-          message
-        )
-      );
-
-    if (!allowed) {
-      return;
-    }
+    if (!await allowGreeting(env, message)) return;
 
     await sendReply(
       env,
@@ -1572,20 +1480,7 @@ async function handleMessage(
   }
 
   if (milestone) {
-    const allowed =
-      direct ||
-      admin ||
-      (
-        await allowOrganic(
-          env,
-          message,
-          10
-        )
-      );
-
-    if (!allowed) {
-      return;
-    }
+    if (!await allowOrganic(env, message, 10)) return;
 
     await safeReact(
       env,
@@ -1883,93 +1778,6 @@ function classifyConversation(
   };
 }
 
-function publicCommandReply(
-  command
-) {
-  const replies = {
-    start: {
-      text:
-        "Hey, I’m Milo, the community manager at A36 Labs. What can I help you with? 👋",
-
-      replyMarkup:
-        BUTTONS.home,
-    },
-
-    about: {
-      text:
-        "A36 Labs is a global frontier technology ecosystem connecting people, ideas and opportunities through community, events, partnerships and media. Build. Connect. Launch. ⚡",
-
-      replyMarkup:
-        BUTTONS.home,
-    },
-
-    events: {
-      text:
-        "The A36 calendar is doing cardio again 🗓️ Latest events: https://luma.com/a36",
-
-      replyMarkup:
-        BUTTONS.events,
-    },
-
-    earn: {
-      text:
-        "Explore jobs, internships, grants, bounties and other opportunities through A36 Earn: https://a36labs.com/earn",
-
-      replyMarkup:
-        BUTTONS.earn,
-    },
-
-    partner: {
-      text:
-        "For partnerships and collaborations, email partnerships@a36labs.com 🤝",
-    },
-
-    signal: {
-      text:
-        "A36 Signal is the A36 Labs newsletter: https://a36signal.substack.com/",
-    },
-
-    podcast: {
-      text:
-        "Base Layer is the A36 Labs podcast with founders, builders and investors across frontier technology: https://www.youtube.com/@a36labs 🎙️",
-    },
-
-    radar: {
-      text:
-        "A36 Radar covers high-signal tech funding, VC, AI, Web3, crypto and market updates: https://t.me/A36Labs",
-
-      replyMarkup:
-        BUTTONS.radar,
-    },
-
-    links: {
-      text:
-        officialLinks(),
-
-      replyMarkup:
-        BUTTONS.home,
-    },
-
-    rules: {
-      text:
-        "Keep it respectful, useful and genuine. No spam, random promotions, fake opportunities, token shilling or unsolicited DMs.",
-    },
-
-    help: {
-      text:
-        "Try /about, /events, /earn, /partner, /signal, /podcast, /radar, /today, /links, /rules or /forgetme. You can also talk naturally about startups, technology, careers, funding and what you are building.",
-
-      saveFollowup:
-        false,
-    },
-  };
-
-  return (
-    replies[command] ||
-    null
-  );
-}
-
 async function directKnowledgeReply(
   text,
   env
@@ -1987,7 +1795,7 @@ async function directKnowledgeReply(
   ) {
     return {
       text:
-        "I’m Milo, A36’s automated community manager. Still here to keep the signal moving ⚡",
+        "I’m Milo, the automated community manager at A36 Labs.",
 
       saveFollowup:
         false,
@@ -1999,142 +1807,7 @@ async function directKnowledgeReply(
       text
     )
   ) {
-    return {
-      text:
-        "Hey, I’m Milo, the community manager at A36 Labs. I help with events, opportunities, partnerships and useful conversations around the community. What can I help you with?",
-    };
-  }
-
-  if (
-    /\b(what is a36|what's a36|who is a36|about a36 labs|what does a36)\b/i.test(
-      text
-    )
-  ) {
-    return publicCommandReply(
-      "about"
-    );
-  }
-
-  if (
-    /\b(event|events|meetup|conference|calendar|luma)\b/i.test(
-      lower
-    )
-  ) {
-    return publicCommandReply(
-      "events"
-    );
-  }
-
-  if (
-    /\b(job|jobs|internship|grant|grants|bounty|bounties|opportunit|earn)\b/i.test(
-      lower
-    )
-  ) {
-    return publicCommandReply(
-      "earn"
-    );
-  }
-
-  if (
-    /\b(partner|partnership|collab|collaboration|sponsor|sponsorship)\b/i.test(
-      lower
-    )
-  ) {
-    return publicCommandReply(
-      "partner"
-    );
-  }
-
-  if (
-    /\b(newsletter|substack|a36 signal)\b/i.test(
-      lower
-    )
-  ) {
-    return publicCommandReply(
-      "signal"
-    );
-  }
-
-  if (
-    /\b(base layer|podcast|spotify|apple podcasts?)\b/i.test(
-      lower
-    )
-  ) {
-    return publicCommandReply(
-      "podcast"
-    );
-  }
-
-  if (
-    /\b(discord|developer community|builder discord)\b/i.test(
-      lower
-    )
-  ) {
-    return {
-      text:
-        "The A36 Discord is mainly for developers and builders: https://discord.gg/8rzpt4tCqE",
-
-      saveFollowup:
-        false,
-    };
-  }
-
-  if (
-    /\b(whatsapp|regional chat|regional group)\b/i.test(
-      lower
-    )
-  ) {
-    return {
-      text:
-        "Join the A36 regional WhatsApp groups here: https://chat.whatsapp.com/CdyFYIzDSMj17jWfGJGtkw",
-
-      saveFollowup:
-        false,
-    };
-  }
-
-  if (
-    /\b(cohort|residency)\b/i.test(
-      lower
-    )
-  ) {
-    return {
-      text:
-        "A36 Cohort and A36 Residency are coming soon. Follow https://t.me/A36Labs for official updates ⚡",
-
-      saveFollowup:
-        false,
-    };
-  }
-
-  if (
-    /\b(radar|latest a36|a36 updates?|a36 announcements?)\b/i.test(
-      lower
-    )
-  ) {
-    return publicCommandReply(
-      "radar"
-    );
-  }
-
-  if (
-    /\b(all links|official links|socials?|social media|website)\b/i.test(
-      lower
-    )
-  ) {
-    return publicCommandReply(
-      "links"
-    );
-  }
-
-  if (
-    /\b(rules?|guidelines?)\b/i.test(
-      lower
-    )
-  ) {
-    return publicCommandReply(
-      "rules"
-    );
+    return publicCommandReply("start");
   }
 
   for (
@@ -2235,50 +1908,8 @@ async function directKnowledgeReply(
   return null;
 }
 
-function latestInformationReply(
-  text
-) {
-  if (
-    /\ba36|event|events|opportunit|program|cohort|residency\b/i.test(
-      text
-    )
-  ) {
-    return "For the latest verified A36 updates, check https://t.me/A36Labs and https://luma.com/a36. I’d rather send you the signal than confidently serve yesterday’s news 😄";
-  }
-
-  return "I don’t have live web search enabled, so I won’t pretend old information is current. For the latest tech, funding, crypto and market updates, check A36 Radar: https://t.me/A36Labs ⚡";
-}
-
-function officialLinks() {
-  return [
-    "A36 links:",
-
-    "Website: https://a36labs.com",
-
-    "Events: https://luma.com/a36",
-
-    "Opportunities: https://a36labs.com/earn",
-
-    "X: https://x.com/A36Labs",
-
-    "LinkedIn: https://linkedin.com/company/a36labs",
-
-    "Instagram: https://www.instagram.com/a36labs",
-
-    "YouTube: https://www.youtube.com/@a36labs",
-
-    "Newsletter: https://a36signal.substack.com/",
-
-    "Telegram channel: https://t.me/A36Labs",
-
-    "Global community: https://t.me/A36Global",
-
-    "Discord: https://discord.gg/8rzpt4tCqE",
-
-    "Regional WhatsApp: https://chat.whatsapp.com/CdyFYIzDSMj17jWfGJGtkw",
-  ].join(
-    "\n"
-  );
+function latestInformationReply(text) {
+  return publicCommandReply(knowledgeIntent(text) || "radar").text;
 }
 
 async function askGemini(
@@ -2397,8 +2028,8 @@ Scope and safety:
 Freshness:
 - Live web search is not enabled.
 - Never present news, prices, markets, geopolitics or schedules as current unless the information appears in verified A36 knowledge or admin-added activity.
-- For latest general information, direct members to A36 Radar at https://t.me/A36Labs.
-- For current A36 events, use https://luma.com/a36.
+- For latest general information, direct members to A36 Radar at ${urls.channel}.
+- For current A36 events, use ${urls.events} and recommend ${urls.community} or ${urls.signal} for updates.
 
 Accuracy and privacy:
 - Use only verified A36 knowledge for A36-specific claims.
@@ -2588,49 +2219,11 @@ function cleanAiReply(
     .trim();
 }
 
-function fallbackReply(
-  text
-) {
-  if (
-    asksCurrentInformation(
-      text
-    )
-  ) {
-    return latestInformationReply(
-      text
-    );
-  }
-
-  const lower =
-    String(
-      text
-    ).toLowerCase();
-
-  if (
-    lower.includes(
-      "event"
-    )
-  ) {
-    return "Latest A36 events: https://luma.com/a36 🗓️";
-  }
-
-  if (
-    /partner|collab|sponsor/.test(
-      lower
-    )
-  ) {
-    return "For partnerships, email partnerships@a36labs.com 🤝";
-  }
-
-  if (
-    /job|intern|opportun|grant|bount/.test(
-      lower
-    )
-  ) {
-    return "Explore A36 opportunities at https://a36labs.com/earn";
-  }
-
-  return "Tiny brain reboot on my side 😄 Try that once more.";
+function fallbackReply(text) {
+  const intent = knowledgeIntent(text);
+  if (intent) return publicCommandReply(intent).text;
+  if (asksCurrentInformation(text)) return latestInformationReply(text);
+  return "I couldn’t answer that just now. Please try again later.";
 }
 
 function detectGreeting(
@@ -3102,6 +2695,23 @@ function deterministicChance(
   );
 }
 
+// Bounded per-isolate burst suppression. No conversation text or extra KV writes.
+const bursts = new WeakMap();
+function allowPublicReply(env, message, topic, action) {
+  let recent = bursts.get(env.MILO_KV);
+  if (!recent) {
+    recent = new Map();
+    bursts.set(env.MILO_KV, recent);
+  }
+  const key = `${message.chat.id}:${topic}:${message.from.id}:${action}`;
+  const now = Date.now();
+  if (recent.get(key) > now) return false;
+  recent.delete(key);
+  if (recent.size >= 512) recent.delete(recent.keys().next().value);
+  recent.set(key, now + 15_000);
+  return true;
+}
+
 // Short cooldowns use an absolute deadline because KV TTLs start at 60s.
 async function claimCooldown(env, message, kind, chatSeconds, userSeconds) {
   const prefix = `cooldown:${kind}:v12`;
@@ -3216,6 +2826,9 @@ async function handleAdminCommand({
           ) ||
           "not linked"
         }`,
+
+        `General publication: ${!env.topics ? "invalid topic settings" :
+          env.topics.general === undefined ? "disabled" : env.topics.general ?? "default"}`,
 
         `Engagement mode: ${
           await getEngagementMode(
@@ -3806,6 +3419,7 @@ async function handleAdminCommand({
         return "The community is not linked yet.";
       }
 
+      if (env.topics?.general === undefined) return "Configure a valid General destination first.";
       await sendText(
         env,
         chatId,
@@ -4049,9 +3663,8 @@ async function leaveUnauthorizedChat(
   }
 }
 
-async function runScheduledTasks(
-  env
-) {
+async function runScheduledTasks(env) {
+  if (env.topics?.general === undefined) return;
   if (
     await getBooleanSetting(
       env,
@@ -4088,10 +3701,10 @@ async function runScheduledTasks(
   }
 }
 
-async function sendHolidayGreeting(
-  env,
-  force
-) {
+async function sendHolidayGreeting(env, force) {
+  if (env.topics?.general === undefined) {
+    return { sent: false, message: "Configure a valid General destination first." };
+  }
   const chatId =
     await getCommunityChatId(
       env
@@ -5302,7 +4915,6 @@ function parseCommand(
 
   if (
     match[2] &&
-    botUsername &&
     match[2]
       .toLowerCase() !==
       botUsername
@@ -5434,6 +5046,10 @@ async function sendText(
   text,
   options = {}
 ) {
+  const thread = env.topics?.general;
+  if (thread === undefined || !chatId || chatId !== await getCommunityChatId(env)) {
+    throw new Error("Community destination unavailable");
+  }
   const payload = {
     chat_id:
       chatId,
@@ -5452,6 +5068,8 @@ async function sendText(
         true,
     },
   };
+
+  if (thread !== null) payload.message_thread_id = thread;
 
   if (
     options.replyMarkup
@@ -5697,15 +5315,11 @@ async function getBooleanSetting(
         "true";
 }
 
-async function kvGet(
-  env,
-  key
-) {
-  return env.MILO_KV
-    ? env.MILO_KV.get(
-        key
-      )
-    : null;
+async function kvGet(env, key) {
+  if (!env.MILO_KV) return null;
+  if (!key.startsWith("config:")) return env.MILO_KV.get(key);
+  if (!env.settings.has(key)) env.settings.set(key, env.MILO_KV.get(key));
+  return env.settings.get(key);
 }
 
 async function kvPut(
@@ -5717,6 +5331,7 @@ async function kvPut(
   if (
     env.MILO_KV
   ) {
+    env.settings.delete(key);
     await env.MILO_KV.put(
       key,
       value,
@@ -5732,6 +5347,7 @@ async function kvDelete(
   if (
     env.MILO_KV
   ) {
+    env.settings.delete(key);
     await env.MILO_KV.delete(
       key
     );

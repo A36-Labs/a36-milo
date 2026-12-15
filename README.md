@@ -70,7 +70,7 @@ Milo can recognize and respond to greetings in multiple languages, including:
 - Supportive replies when members are stuck
 - Positive milestone reactions
 - Short, community-friendly responses
-- Configurable response cooldowns
+- Cooldowns for repeated greetings, commands and answers
 
 ### Telegram integration
 
@@ -149,6 +149,9 @@ Milo can answer verified questions about:
 ```text
 a36-milo/
 ├── worker.js
+├── knowledge.js
+├── topics.js
+├── worker.test.js
 ├── README.md
 ├── LICENSE
 ├── NOTICE
@@ -225,7 +228,7 @@ The checked-in Wrangler configuration binds production KV. Use the offline test 
 2. Go to **Workers & Pages**
 3. Create a Worker
 4. Open **Edit code**
-5. Replace the example code with `worker.js`
+5. Include `worker.js`, `knowledge.js` and `topics.js` together with `worker.js` as the module entry point
 6. Add the required variables and secrets
 7. Bind the KV namespace as `MILO_KV`
 8. Deploy the Worker
@@ -264,6 +267,23 @@ Milo will save that group as the approved community.
 
 After the group is linked, Milo will leave other groups where it is added.
 
+## Community topics
+
+Use verified Telegram thread IDs from the linked group. Read the numeric `message_thread_id` from a trusted update for each topic without logging member content. Set IDs as unique positive decimal strings up to 2147483647, without whitespace, signs or leading zeros. Leave unused topics empty. Invalid or duplicate values disable group replies and publication. Private /status reports the General publication setting.
+
+| Topic | Environment variable | Behavior |
+| --- | --- | --- |
+| General | `TOPIC_GENERAL_ID` | Discussions, greetings, milestones, all commands, prompts and observances |
+| Earn | `TOPIC_EARN_ID` | /earn, /bounties, /grants, /opportunities |
+| Events | `TOPIC_EVENTS_ID` | /events and community programs |
+| Radar | `TOPIC_RADAR_ID` | /radar and /news |
+| Signal | `TOPIC_SIGNAL_ID` | /signal and /newsletter |
+| Base Layer | `TOPIC_BASE_LAYER_ID` | /podcast |
+
+**Migration requirement** — set `TOPIC_GENERAL_ID` to the verified thread ID or the literal `default` for an unthreaded General destination. A blank value blocks scheduled posts and private owner /prompt, /announce and /holidaytoday publications. Incoming messages without a thread ID count as General. Replies always preserve the incoming thread, even when General has a numeric setting.
+
+Specialized topics accept their own commands, common commands such as /links and /help, and directly addressed, relevant questions. Other conversations stay in place without a reply. Unknown threads stay silent. An authorized group member can still use /forgetme there to erase personal context without a public confirmation. Verify mappings after a group migration or topic recreation. The Worker cannot check whether an ID belongs to the intended topic offline.
+
 ## Cron trigger
 
 Create a Cloudflare Cron Trigger:
@@ -290,18 +310,31 @@ Cloudflare Cron Triggers use UTC. Milo applies its configured timezone offset in
 ```text
 /start
 /about
+/community
 /events
 /earn
+/grants
+/bounties
+/opportunities
 /partner
+/partnerships
 /signal
+/newsletter
 /podcast
 /radar
+/news
 /today
 /links
 /rules
 /forgetme
 /help
 ```
+
+The menu and /help use the same command list in [knowledge.js](./knowledge.js). The Telegram menu changes only after an authorized command refresh. Existing stored custom knowledge and manually entered announcements should be reviewed separately for outdated destinations.
+
+A36 Labs connects founders, developers, investors and technology communities. Find hackathons, meetups, founder gatherings and ecosystem programs on [A36 Events](https://a36labs.com/events). Join the [Telegram community](https://t.me/A36Global) or subscribe to [A36 Signal](https://a36signal.substack.com) for updates.
+
+[A36 Earn](https://earn.a36labs.com) lists grants, milestone-based grants, bounties and other builder opportunities. Sponsors independently select winners, approve submissions and handle payouts. A36 Radar covers technology and industry news on the [official channel](https://t.me/A36Labs). Base Layer features founders, builders and investors. Milo points to official resources without claiming to know live listings, schedules or news.
 
 ## Administrator commands
 
@@ -393,6 +426,22 @@ Group text is processed for deterministic replies without passive transcript or 
 
 Use `/forgetme` in the linked group to clear your individual context and follow-up keys, even while paused. It cannot selectively remove entries from old shared records. Review non-expiring legacy keys separately. Deduplication markers retain update IDs for 24 hours. Cooldowns may retain chat and user IDs. Disclose this processing to members.
 
+## Free-tier behavior
+
+Irrelevant ordinary messages skip persistent markers and conversation storage. The Worker caches configuration reads within one invocation. Actionable updates still use 24-hour KV markers. Greetings and milestone replies also use KV cooldowns. Repeated public commands and related answers share a 15-second cooldown per member, topic and action in a bounded local cache of 512 entries per binding. It stores identifiers and deadlines only. Entries can be evicted or lost on restart. Privacy commands bypass cooldowns. KV and local caches provide best-effort suppression across requests. Concurrent Workers can duplicate sends or race on counters.
+
+## Future integration contracts
+
+The following data contracts are design notes only. No feed, shared store, extra cron job or topic-specific publisher runs in this release.
+
+| Future caller | Input and return value |
+| --- | --- |
+| Radar discovery | `discoverNews(sinceUtc)` returns verified items with stable ID, title, source URL, publication time in UTC and category. |
+| Shared news storage | `saveNews(items)` uses stable IDs for deduplication. `readNews(startUtc, endUtc)` returns items in a half-open UTC window. Store no Telegram member data. |
+| General briefing | `buildBriefing(items, windowStartUtc)` produces text with source links or no output for an empty three-hour window. Require an explicit General destination. |
+| Earn discovery | `discoverOpportunities()` returns verified ID, title, type, official URL and last verification time. Omit unverified listings. |
+| Topic announcements | `publishAnnouncement(topicName, text, publicationId)` must authorize the caller and resolve a verified name against the linked group. Reject unknown or missing destinations without fallback. |
+
 ## Security
 
 Do not commit real credentials.
@@ -475,7 +524,8 @@ https://x.com/LakshDilliwal
 ## Community
 
 - Website: https://a36labs.com
-- Events: https://luma.com/a36
+- Events: https://a36labs.com/events
+- A36 Earn: https://earn.a36labs.com
 - X: https://x.com/A36Labs
 - LinkedIn: https://linkedin.com/company/a36labs
 - Instagram: https://www.instagram.com/a36labs
@@ -483,7 +533,7 @@ https://x.com/LakshDilliwal
 - Telegram: https://t.me/A36Labs
 - Global community: https://t.me/A36Global
 - Discord: https://discord.gg/8rzpt4tCqE
-- Newsletter: https://a36signal.substack.com/
+- Newsletter: https://a36signal.substack.com
 
 ---
 

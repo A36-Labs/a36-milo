@@ -158,12 +158,13 @@ Changes to official A36 Labs information should use verified links and details.
 Official project references include:
 
 - Website: https://a36labs.com
-- Events: https://luma.com/a36
+- Events: https://a36labs.com/events
+- A36 Earn: https://earn.a36labs.com
 - X: https://x.com/A36Labs
 - Telegram channel: https://t.me/A36Labs
 - Global community: https://t.me/A36Global
 - Discord: https://discord.gg/8rzpt4tCqE
-- Newsletter: https://a36signal.substack.com/
+- Newsletter: https://a36signal.substack.com
 - LinkedIn: https://linkedin.com/company/a36labs
 - Instagram: https://www.instagram.com/a36labs
 - YouTube: https://www.youtube.com/@a36labs

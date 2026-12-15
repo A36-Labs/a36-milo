@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "./worker.js";
@@ -10,7 +11,7 @@ function fixture(t) {
     BOT_USERNAME: "testbot", TELEGRAM_BOT_TOKEN: "stub", ADMIN_USER_ID: "42",
     TELEGRAM_WEBHOOK_SECRET: "test_only", MANAGEMENT_TOKEN: management,
     WEBHOOK_ORIGIN: "https://milo.example", GEMINI_API_KEY: "stub",
-    COMMUNITY_CHAT_ID: "-10",
+    COMMUNITY_CHAT_ID: "-10", TOPIC_GENERAL_ID: "3", TOPIC_EVENTS_ID: "5",
     MILO_KV: {
       async get(key) { reads.push(key); return db.get(key) ?? null; },
       async put(key, value, options) { writes.push(options); db.set(key, value); },
@@ -135,7 +136,7 @@ test("concurrent and repeated updates send one threaded knowledge reply", async 
   await Promise.all([run(),run()]);
   await run();
   assert.equal(calls.length,1);
-  assert.match(calls[0].body.text,/luma.com/);
+  assert.ok(calls[0].body.text.includes("https://a36labs.com/events"));
   assert.equal(calls[0].body.message_thread_id,3);
   assert.equal(calls[0].body.reply_parameters.message_id,7);
 });
@@ -282,4 +283,201 @@ test("authenticated unsupported events are acknowledged without KV or retries", 
   assert.equal((await post({update_id:1})).status,400);
   assert.equal((await post({update_id:1,message:null})).status,400);
   assert.equal(calls.length+reads.length+writes.length,0);
+});
+
+const thread = message_thread_id => ({message_thread_id});
+async function cron(env) {
+  const work = [];
+  await worker.scheduled({},env,{waitUntil: p => work.push(p)});
+  await Promise.all(work);
+}
+
+test("known topics retain their thread and only General engages organically", async t => {
+  const {env,send,calls,writes} = fixture(t);
+  Object.assign(env,{TOPIC_EARN_ID:"6",TOPIC_RADAR_ID:"7",TOPIC_SIGNAL_ID:"8",TOPIC_BASE_LAYER_ID:"9"});
+  let id = 0;
+  for (const [topic,command] of [[3,"about"],[5,"events"],[6,"grants"],[7,"news"],[8,"newsletter"],[9,"podcast"]]) {
+    await send("/"+command,thread(topic),++id);
+    assert.equal(calls.at(-1).body.message_thread_id,topic);
+    assert.equal(calls.at(-1).body.chat_id,-10);
+    assert.equal(calls.at(-1).body.reply_parameters.message_id,7);
+  }
+  const before = writes.length;
+  for (const [topic,text] of [[5,"gm"],[6,"Any bounties?"],[7,"/events"],[8,"Milo, any grants?"],[9,"I just launched my app"],[77,"/help"],[77,"@testbot what is A36?"]]) {
+    await send(text,thread(topic),++id);
+  }
+  await send("",{...thread(77),is_automatic_forward:true},++id);
+  assert.equal(writes.length,before);
+  assert.equal(calls.length,6);
+  await send("@testbot any grants?",{...thread(6),from:{id:11}},++id);
+  assert.equal(calls.at(-1).body.message_thread_id,6);
+  await send("gm",{},++id);
+  assert.equal(calls.length,8);
+  assert.ok(!("message_thread_id" in calls.at(-1).body));
+});
+
+test("invalid mappings reject group activity and all community publications", async t => {
+  const {env,send,calls,db} = fixture(t);
+  env.PROMPT_POST_HOUR_LOCAL = String(new Date().getUTCHours());
+  env.COMMUNITY_UTC_OFFSET_MINUTES = "0";
+  let id = 0;
+  for (const value of ["0","-1","3","5","01"," 7","7.5","2e3","default","2147483648"]) {
+    env.TOPIC_RADAR_ID = value;
+    await send("/events",thread(5),++id);
+    await send("/prompt test",dm,++id);
+    await cron(env);
+  }
+  assert.equal(calls.length,10);
+  assert.ok(calls.every(c=>c.body.chat_id===42 && /General/.test(c.body.text)));
+  assert.ok(![...db.keys()].some(k=>k.startsWith("daily_prompt:")));
+});
+
+test("missing General blocks publication, explicit default omits the thread", async t => {
+  const {env,send,calls,db} = fixture(t);
+  delete env.TOPIC_GENERAL_ID;
+  db.set("config:holidays_enabled","false");
+  env.PROMPT_POST_HOUR_LOCAL = String(new Date().getUTCHours());
+  env.COMMUNITY_UTC_OFFSET_MINUTES = "0";
+  await cron(env);
+  await send("/announce hello",dm);
+  await send("/holidaytoday",dm,2);
+  assert.deepEqual(calls.map(c=>c.body.chat_id),[42,42]);
+  await send("/community",{},3);
+  assert.equal(calls.at(-1).body.chat_id,-10);
+  env.TOPIC_GENERAL_ID = "default";
+  await cron(env);
+  await cron(env);
+  assert.equal(calls.length,4);
+  assert.ok(calls.every(c=>!("message_thread_id" in c.body)));
+});
+
+test("cron and owner publications target only approved General and cache settings per invocation", async t => {
+  const {env,db,calls,send,reads} = fixture(t);
+  delete env.COMMUNITY_CHAT_ID;
+  db.set("config:community_chat_id","-10");
+  env.COMMUNITY_UTC_OFFSET_MINUTES = "0";
+  const now = new Date();
+  env.PROMPT_POST_HOUR_LOCAL = env.HOLIDAY_POST_HOUR_LOCAL = String(now.getUTCHours());
+  db.set("observances:custom",JSON.stringify({[now.toISOString().slice(0,10)]:{
+    name:"Test", greeting:"Offline greeting", why:"Test only",
+  }}));
+  await cron(env);
+  assert.equal(reads.filter(k=>k==="config:community_chat_id").length,1);
+  assert.equal(reads.filter(k=>k==="config:timezone_offset").length,1);
+  await cron(env);
+  assert.equal(calls.length,2);
+  await send("/announce example",dm);
+  await send("/prompt example",dm,2);
+  await send("/announce denied",thread(3),3);
+  const publications = calls.filter(c=>!c.body.reply_parameters);
+  assert.equal(publications.length,4);
+  assert.ok(publications.every(c=>c.body.chat_id==="-10" && c.body.message_thread_id===3));
+  db.delete("config:community_chat_id");
+  await send("/prompt no destination",dm,4);
+  assert.match(calls.at(-1).body.text,/not linked/);
+});
+
+test("official commands, aliases, help and keyboards agree", async t => {
+  const {request,calls,send} = fixture(t);
+  await request("/setup-webhook","POST",auth);
+  const menu = calls.find(c=>c.method==="setMyCommands").body.commands;
+  const expected = "start about community events earn grants bounties opportunities partner partnerships signal newsletter podcast radar news today links rules forgetme help".split(" ");
+  assert.deepEqual(menu.map(c=>c.command).sort(),expected.slice().sort());
+  let id = 0;
+  for (const command of expected) {
+    await send("/"+command,{from:{id:100+id}},++id);
+    const reply = calls.at(-1).body;
+    assert.equal(reply.reply_parameters.message_id,7);
+    if (command==="events") {
+      assert.equal(reply.reply_markup.inline_keyboard[0][0].url,"https://a36labs.com/events");
+      assert.match(reply.text,/t\.me\/A36Global/);
+      assert.match(reply.text,/a36signal\.substack\.com/);
+    }
+    if (["earn","grants","bounties","opportunities"].includes(command)) {
+      assert.equal(reply.reply_markup.inline_keyboard[0][0].url,"https://earn.a36labs.com");
+      assert.match(reply.text,/Sponsors independently/);
+    }
+  }
+  assert.equal(calls.filter(c=>c.method==="sendMessage").length,expected.length);
+  for (const command of expected) assert.ok(calls.at(-1).body.text.includes("/"+command));
+});
+
+test("deterministic questions use official sources with no live claims", async t => {
+  const {calls,send,env} = fixture(t);
+  env.INTERACTIVE_AI_ENABLED = "true";
+  let id = 0;
+  for (const [text,expected] of [
+    ["What is the A36 ecosystem?","founders, developers, investors"],
+    ["Where are the next hackathons?","https://a36labs.com/events"],
+    ["Any meetups this week?","https://a36labs.com/events"],
+    ["How do milestone-based grants work?","https://earn.a36labs.com"],
+    ["Who approves submissions and payouts?","Sponsors independently"],
+    ["How can we collaborate with A36?","partnerships@a36labs.com"],
+    ["What’s the latest funding news?","https://t.me/A36Labs"],
+    ["Where is the A36 newsletter?","https://a36signal.substack.com"],
+    ["Where can I find Base Layer?","https://www.youtube.com/@a36labs"],
+    ["How do I join the Telegram community?","https://t.me/A36Global"],
+    ["What is A36’s account on X?","https://x.com/A36Labs"],
+  ]) {
+    await send(text,{from:{id:100+id}},++id);
+    assert.equal(calls.length,id,text);
+    assert.ok(calls.at(-1).body.text.includes(expected),text);
+  }
+  assert.ok(calls.every(c=>c.method==="sendMessage"));
+});
+
+test("burst suppression covers aliases while erasure and owner controls remain available", async t => {
+  const {send,calls,db,deletes,writes} = fixture(t);
+  await send("/earn");
+  await send("/grants",{},2);
+  await send("Any bounties?",{},3);
+  assert.equal(calls.length,1);
+  assert.equal(writes.length,1);
+  await send("/forgetme",{},4);
+  await send("/forgetme",{},5);
+  await send("/forgetme",thread(77),6);
+  assert.equal(deletes.length,6);
+  assert.equal(calls.length,3);
+  await send("/pause",dm,7);
+  assert.equal(db.get("config:paused"),"true");
+  await send("/forgetme",{},8);
+  assert.equal(deletes.length,8);
+});
+
+test("irrelevant chatter and foreign bot commands consume no persistent writes", async t => {
+  const {send,writes,calls,reads} = fixture(t);
+  let id = 0;
+  for (const text of ["I enjoyed the A36 meetup","I saw the latest update","coffee later","/events@someoneelse","/unknown"]) {
+    await send(text,{},++id);
+  }
+  assert.equal(writes.length+calls.length,0);
+  assert.equal(reads.length,0);
+});
+
+test("repository sources contain no retired event provider or old opportunity URL", () => {
+  const files = readdirSync(".", {withFileTypes:true})
+    .filter(entry => entry.isFile() && /\.(js|md|jsonc?|example)$|^(LICENSE|NOTICE|\.gitignore)$/.test(entry.name))
+    .map(entry => entry.name);
+  for (const entry of readdirSync(".github", {recursive:true,withFileTypes:true})) {
+    if (entry.isFile()) files.push(entry.parentPath+"/"+entry.name);
+  }
+  const retired = ["lu"+"ma", "a36labs.com"+"/earn"];
+  for (const path of files) {
+    const content = readFileSync(path,"utf8").toLowerCase();
+    assert.ok(retired.every(value=>!content.includes(value)),path);
+  }
+});
+
+test("unlinked and foreign destinations cannot receive threaded answers or posts", async t => {
+  const {send,calls,env,db} = fixture(t);
+  await send("/events",{chat:{type:"supergroup",id:-11},...thread(5)});
+  assert.deepEqual(calls.map(c=>c.method),["leaveChat"]);
+  delete env.COMMUNITY_CHAT_ID;
+  await send("/events",thread(5),2);
+  await send("/chatid",{...admin,...thread(88)},3);
+  assert.equal(db.has("config:community_chat_id"),false);
+  await send("/announce test",dm,4);
+  assert.equal(calls.length,2);
+  assert.equal(calls.at(-1).body.chat_id,42);
+  assert.match(calls.at(-1).body.text,/not linked/);
 });

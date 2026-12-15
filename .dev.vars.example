@@ -15,3 +15,15 @@ ADMIN_USER_ID=""
 COMMUNITY_CHAT_ID=""
 DAILY_AI_LIMIT="10"
 GEMINI_MODEL="gemini-3.5-flash-lite"
+
+# Use verified topic IDs from the linked development group only.
+# Blank General blocks outbound posts. Use "default" for unthreaded General.
+# All numeric values must be unique positive decimal strings.
+TOPIC_GENERAL_ID=""
+TOPIC_EARN_ID=""
+TOPIC_EVENTS_ID=""
+TOPIC_RADAR_ID=""
+TOPIC_SIGNAL_ID=""
+TOPIC_BASE_LAYER_ID=""
+# /events and /earn use knowledge.js. Public replies never use Gemini.
+# No discovery feeds, shared news storage or briefing jobs are enabled.
