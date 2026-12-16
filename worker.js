@@ -69,6 +69,11 @@ const ADMIN_COMMANDS = new Set([
   "adminhelp",
 ]);
 
+// Diagnostics must remain available to the owner during coordinator outages.
+const READ_ONLY_ADMIN = new Set([
+  "whoami", "status", "diagnostics", "knowledge", "holidays", "testholiday", "adminhelp",
+]);
+
 const GREETING_REPLIES = Object.freeze({
   en: {
     morning: [
@@ -1249,6 +1254,9 @@ async function handleMessage(
       command.name
     )
   ) {
+    if (admin && !READ_ONLY_ADMIN.has(command.name) &&
+        (isPrivate || command.name === "chatid") &&
+        !await reserveEffect(env, updateKey)) return;
     if (!await claimUpdate(env, updateKey)) return;
     const reply =
       await handleAdminCommand({
@@ -3731,7 +3739,7 @@ async function runScheduledTasks(env, scheduledTime) {
       result.message_id > 0 && Number.isSafeInteger(result.chat?.id) && String(result.chat.id) === chatId &&
       (result.message_thread_id ?? null) === current.topics.general;
     return confirmed ? "confirmed" : "ambiguous";
-  });
+  }, (key, attempt, items, release) => reserveEffect(env,key,attempt,items,release));
 }
 
 async function sendHolidayGreeting(env, force) {
@@ -3816,6 +3824,7 @@ async function sendHolidayGreeting(env, force) {
     };
   }
 
+  if (!force && !await reserveEffect(env, sentKey)) return {sent:false, message:"Already reserved."};
   await sendText(
     env,
     chatId,
@@ -3910,6 +3919,7 @@ async function sendDailyPrompt(
     ) %
     DAILY_PROMPTS.length;
 
+  if (!await reserveEffect(env, sentKey)) return;
   await sendText(
     env,
     chatId,
@@ -5507,4 +5517,60 @@ function json(
       },
     }
   );
+}
+
+// Private SQLite Durable Object. No route from the public fetch handler.
+// Commit all keys together before returning a grant. No provider I/O here.
+export class MiloClaims {
+  constructor(state) {
+    this.storage = state.storage;
+    this.sql = state.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS holds (key TEXT PRIMARY KEY, attempt TEXT NOT NULL, revision INTEGER NOT NULL, expires INTEGER NOT NULL)");
+    this.sql.exec("CREATE INDEX IF NOT EXISTS holds_expiry ON holds(expires)");
+  }
+
+  async fetch(request) {
+    if (request.method !== "POST") return new Response(null, {status:405});
+    const {key, attempt, items = [], release = false} = await request.json();
+    if (typeof key !== "string" || !/^(telegram:update:\d{1,16}|daily_prompt:\d{4}-\d\d-\d\d|observance:sent:\d{4}-\d\d-\d\d|news:briefing:v1:\d{1,12})$/.test(key) ||
+        typeof attempt !== "string" || !/^[a-f0-9-]{36}$/.test(attempt) ||
+        !Array.isArray(items) || items.length > 3 || typeof release !== "boolean" ||
+        (key.startsWith("news:") !== (items.length > 0)) || (release && !items.length) ||
+        !items.every(i => Array.isArray(i) && i.length === 2 && typeof i[0] === "string" &&
+          /^[a-f0-9]{64}$/.test(i[0]) && Number.isSafeInteger(i[1]) && i[1] >= 0)) {
+      return new Response(null, {status:400});
+    }
+    const now = Date.now();
+    const granted = this.storage.transactionSync(() => {
+      const query = (statement,...args) => this.sql.exec(statement,...args);
+      query("DELETE FROM holds WHERE key IN (SELECT key FROM holds WHERE expires <= ? LIMIT 16)",now);
+      if (release) {
+        // Keep the window closed. Release only this attempt's stories on
+        // explicit rejection or a pre-send skip. Never release on ambiguity.
+        for (const [id] of items) query("DELETE FROM holds WHERE key=? AND attempt=?", "story:"+id, attempt);
+        return true;
+      }
+      const entries = [[key,0], ...items.map(([id,rev])=>["story:"+id,rev])];
+      for (const [name,rev] of entries) {
+        if ([...query("SELECT 1 FROM holds WHERE key=? AND expires>? AND revision>=?", name,now,rev)].length) return false;
+      }
+      for (const [name,rev] of entries) {
+        query("INSERT OR REPLACE INTO holds VALUES(?,?,?,?)",name,attempt,rev,now+3*86400000);
+      }
+      return true;
+    });
+    return new Response(null,{status:granted ? 201 : 409});
+  }
+}
+
+async function reserveEffect(env,key,attempt=crypto.randomUUID(),items=[],release=false) {
+  const ns = env.MILO_CLAIMS;
+  if (!ns) throw new Error("Coordination unavailable");
+  const stub = ns.get(ns.idFromName("milo-v1"));
+  const response = await stub.fetch("https://claims.internal/reserve", {
+    method:"POST",body:JSON.stringify({key,attempt,items,release})
+  });
+  if (response.status === 409) return false;
+  if (response.status !== 201) throw new Error("Coordination unavailable");
+  return true;
 }

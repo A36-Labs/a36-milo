@@ -224,7 +224,7 @@ async function previousAttempt(kv, slot, stories) {
   return receipt === attempt + ":failed" || receipt === attempt + ":skipped" ? [] : held;
 }
 
-export async function publishBriefing(env, slot, budget, send) {
+export async function publishBriefing(env, slot, budget, send, reserve) {
   const kv = env.MILO_KV;
   if (lastSlot.get(kv) >= slot) return;
   lastSlot.set(kv, slot);
@@ -249,6 +249,7 @@ export async function publishBriefing(env, slot, budget, send) {
   if (!stillCurrent()) return;
   const attempt = crypto.randomUUID();
   const items = included.map(r => [r.id, r.changed_at]);
+  if (!await reserve(key,attempt,items,false)) return;
   await kv.put(key, JSON.stringify({attempt,items}), retention);
   let outcome;
   try {
@@ -259,4 +260,5 @@ export async function publishBriefing(env, slot, budget, send) {
   // Separate keys avoid rapid writes to the same KV key. A failed final write
   // leaves the pre-send hold intact, even if Telegram already accepted delivery.
   await kv.put(key + ":outcome", attempt + ":" + outcome, retention);
+  if (outcome === "failed" || outcome === "skipped") await reserve(key,attempt,items,true);
 }

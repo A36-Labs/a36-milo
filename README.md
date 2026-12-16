@@ -429,7 +429,7 @@ Use `/forgetme` in the linked group to clear your individual context and follow-
 
 ## Free-tier behavior
 
-Irrelevant ordinary messages skip persistent markers and conversation storage. The Worker caches configuration reads within one invocation. Actionable updates still use 24-hour KV markers. Greetings and milestone replies also use KV cooldowns. Repeated public commands and related answers share a 15-second cooldown per member, topic and action in a bounded local cache of 512 entries per binding. It stores identifiers and deadlines only. Entries can be evicted or lost on restart. Privacy commands bypass cooldowns. KV and local caches provide best-effort suppression across requests. Concurrent Workers can duplicate sends or race on counters.
+Irrelevant ordinary messages skip persistent markers and conversation storage. The Worker caches configuration reads within one invocation. Actionable updates still use 24-hour KV markers. Greetings and milestone replies also use KV cooldowns. Repeated public commands and related answers share a 15-second cooldown per member, topic and action in a bounded local cache of 512 entries per binding. It stores identifiers and deadlines only. Entries can be evicted or lost on restart. Privacy commands bypass cooldowns. Ordinary replies, membership handling, reactions and counters still use best-effort KV and local caches. See the mandatory coordination binding below for privileged updates and scheduled publication.
 
 ## Optional private Radar reader
 
@@ -559,11 +559,10 @@ correction and verification labels remain authoritative.
   at most 16 additional writes without duplicate triggers. Skips before
   reservation write nothing.
 
-KV has no atomic check-and-set here. Separate isolates can both see a missing
-reservation and send, or observe stale configuration. The local guard cannot
-coordinate them. Review this risk before activation. Strong single-writer
-coordination would require separately approved infrastructure. Telegram
-uncertainty still requires conservative holds.
+The private MILO_CLAIMS binding below is also required. The KV checks retain
+history and reduce work. The SQLite object fences the window and included
+story revisions before a send. A stale KV reader may miss settings changes,
+so pause the scheduler and drain workers during route changes.
 
 ## Future integration contracts
 
@@ -673,32 +672,67 @@ https://x.com/LakshDilliwal
 
 **Build. Connect. Launch.**
 
-### Duplicate administrative updates and release gate
+## Administrative and publication coordination
 
-The in-flight set protects only one isolate. Two isolates can both read a
-missing KV marker before either put becomes visible. Even a successful KV
-write is not a global claim. Numeric administrator and linked-chat checks
-still apply independently. No command executes a payout, selects a winner,
-bans a member or deletes a member message. Repeated reactions and chat
-leaves can occur. Replaying an authorized setting change can overwrite a
-later pause or topic-related decision. Announcements, forced prompts,
-holiday posts and scheduled briefings can publish twice. AI quota and
-cooldown counters are approximate. Keep consequential administrative
-commands and scheduled publication out of rollout until the owner accepts
-this risk or stronger coordination is verified.
+Use one dedicated SQLite Durable Object namespace for each bot and environment.
+The single object named milo-v1 serializes reservations. Authenticated owner
+mutations (including linking and forced publication) claim the update ID.
+Automatic greetings and prompts claim the local date per task. Briefings
+atomically claim both the UTC window and up to three story revisions. Local KV
+remains the configuration and briefing history store. No additional KV keys
+are required. Diagnostics and ordinary community commands remain available
+without the coordinator. A missing binding, duplicate grant, storage error or
+lost reply prevents the protected effect. Do not deploy this revision unbound.
 
-The smallest stronger design is one Durable Object per bot with a private
-binding shared by all its isolates. Authenticate and authorize first. Require
-an atomic insert of a unique bot/update ID or bot/task/window key in the
-object before privileged effects, including cron. Serialize ordered setting
-changes there and reject stale revisions. Return no grant on duplicate,
-timeout, unavailable storage or unknown outcome. Commit reservation before
-dispatch and never clear ambiguous sends on timeout. Keep no message text,
-retain keys at least through the existing replay windows, and prune expired
-keys with bounded work. The design adds a binding, class migration, storage
-and request charges, latency and a new availability dependency. Require
-separate preview and production namespaces, cost review and approval first.
-Race two isolated callers in preview and require one grant, then interrupt
-after reservation and verify zero automatic resends. Drain older workers
-before cutover. On rollback pause privileged handling and preserve holds.
-No coordination binding is provisioned by this change.
+A successful transaction grants one attempt within 72 hours. The time limit
+exceeds the prior 24-hour update and 18-hour briefing guards. Expired keys
+are ignored and up to 16 are pruned per call. Physical deletion can wait
+until the next call. Keys contain only update IDs, task dates, window numbers
+or story hashes, plus revision, random attempt ID and expiry. Do not put
+message text, tokens, personal profiles or provider bodies in this store.
+A pre-send skip or a confirmed Telegram rejection can release matching
+story holds for a later window. Ambiguous sends and crashes retain holds.
+A lost grant can cost a publication. Inspect destination history before
+any owner-initiated retry. This does not provide exactly-once delivery,
+order distinct updates, or serialize KV edits made by different commands.
+
+### Local verification and separately authorized rollout
+
+Run node --check worker.js and npm test with Node 22. Run
+`node coordination-integration.mjs /path/to/local/miniflare-tools`
+with the existing Miniflare installation used by Radar. It creates isolated
+temporary SQLite state. Two Workers with separate KV share one object,
+receive the same update, experience a mocked HTTP 500 and restart with fresh
+KV. Expect exactly one outbound attempt. The injected failure emits the
+generic update failure log. No external Telegram traffic is required.
+
+Do not change the checked-in production binding during local verification.
+After separate approval add the following to the appropriate isolated
+Wrangler configuration. Merge with existing migrations and use an unused
+migration tag. Retain fetch_redirect_error and the existing compatibility date.
+
+```json
+{
+  "durable_objects": {
+    "bindings": [{"name": "MILO_CLAIMS", "class_name": "MiloClaims"}]
+  },
+  "migrations": [{"tag": "milo-claims-v1", "new_sqlite_classes": ["MiloClaims"]}]
+}
+```
+
+Check account support and current quotas before provisioning. Budget one
+object call and one logical hold per protected update or daily task,
+one to four holds per briefing and one extra call for release after a
+definite rejection or skip. Eight eligible daily briefing windows can
+reserve up to 32 logical keys per day. Duplicate triggers still cost reads
+and calls. Include index maintenance, cleanup, storage and execution time.
+A single hot bot may queue calls. Monitor claim latency, failures, queueing
+and held attempts. No pricing or production throughput is assumed.
+
+Drain old isolates and cron before switching. Reconcile recent KV attempts
+and Telegram history, verify one grant under concurrent retries in private
+preview, and confirm the exact bot and topic. Never run old and new
+publishers together. For rollback stop ingress and cron, preserve the
+object namespace and KV holds, reconcile ambiguous sends, then restore
+the previous revision with privileged dispatch paused. Do not delete the
+class, migrate backwards or resume KV-only sends while holds are unresolved.

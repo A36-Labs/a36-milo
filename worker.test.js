@@ -1,7 +1,23 @@
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker from "./worker.js";
+import worker, {MiloClaims} from "./worker.js";
+import {DatabaseSync} from "node:sqlite";
+
+function namespace(t) {
+  const db = new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  const state = {storage:{
+    sql:{exec:(sql,...args)=>db.prepare(sql).all(...args)},
+    transactionSync(fn){
+      db.exec("BEGIN IMMEDIATE");
+      try {const result=fn();db.exec("COMMIT");return result;}
+      catch(error){db.exec("ROLLBACK");throw error;}
+    }
+  }};
+  // Recreate the object for every call. Only SQLite persists.
+  return {idFromName:n=>n,get:()=>({fetch:(url,init)=>new MiloClaims(state).fetch(new Request(url,init))})};
+}
 
 const management = "offline-test-credential-for-mock-requests";
 
@@ -12,6 +28,7 @@ function fixture(t) {
     TELEGRAM_WEBHOOK_SECRET: "test_only", MANAGEMENT_TOKEN: management,
     WEBHOOK_ORIGIN: "https://milo.example", GEMINI_API_KEY: "stub",
     COMMUNITY_CHAT_ID: "-10", TOPIC_GENERAL_ID: "3", TOPIC_EVENTS_ID: "5",
+    MILO_CLAIMS: namespace(t),
     MILO_KV: {
       async get(key) { reads.push(key); return db.get(key) ?? null; },
       async put(key, value, options) { writes.push(options); db.set(key, value); },
@@ -761,12 +778,12 @@ test("hourly :30 trigger, repeated and concurrent events share one attempt",asyn
   assert.doesNotMatch(JSON.stringify([...db.values()]),/Acme|Journal|https|chat_id|message_id/);
 });
 
-test("KV coordination cannot fence independent stale readers",async t=>{
+test("atomic claims fence independent stale KV readers",async t=>{
   const {env,tick,calls}=briefingFixture(t);
   await tick();
   env.MILO_KV={...env.MILO_KV,get:async key=>key.startsWith("config:")?"false":null};
   await tick();
-  assert.equal(calls.length,2); // documented distributed limitation
+  assert.equal(calls.length,1); // one window grant despite a missing KV marker
 });
 
 test("unchanged revisions stay suppressed and newer updates and corrections qualify",async t=>{
@@ -1090,4 +1107,76 @@ test("oversize Telegram bodies leave the briefing on hold",async t=>{
     result:{message_id:17,chat:{id:-10},message_thread_id:3}});
   await tick();
   assert.match(db.get(slotKey+":outcome"),/:ambiguous$/);
+});
+
+test("concurrent isolates and restarts cannot repeat owner publication or settings",async t=>{
+  const {env,calls,db}=fixture(t);
+  let pauses=0;
+  const write=env.MILO_KV.put;
+  const stale={...env,MILO_KV:{...env.MILO_KV,
+    get:async k=>k.startsWith("telegram:update:")?null:db.get(k)??null,
+    put:async(...args)=>{if(args[0]==="config:paused")pauses++;await write(...args);}}};
+  async function dispatch(i,id,text){
+    const other=(await import("./worker.js?isolate="+i)).default;
+    const work=[];
+    const response=await other.fetch(new Request("https://other.example/webhook",{
+      method:"POST", headers:{"Content-Type":"application/json","X-Telegram-Bot-Api-Secret-Token":"test_only"},
+      body:JSON.stringify({update_id:id,message:{message_id:7,text,...dm}})}),stale,{waitUntil:p=>work.push(p)});
+    assert.equal(response.status,200);
+    await Promise.all(work);
+  }
+  for(const [id,text] of [[701,"/announce launch"],[702,"/pause"]]){
+    await Promise.all([dispatch(1,id,text),dispatch(2,id,text)]);
+    await dispatch(3,id,text);
+  }
+  assert.equal(pauses,1);
+  assert.equal(calls.filter(c=>c.body.chat_id==="-10").length,1);
+});
+
+test("missing coordinator or lost response cannot authorize an administrative retry",async t=>{
+  const {env,send,calls}=fixture(t);
+  const ns=env.MILO_CLAIMS;
+  delete env.MILO_CLAIMS;
+  await send("/announce no binding",dm,701);
+  env.MILO_CLAIMS={...ns,get:()=>({fetch:async(...args)=>{
+    await ns.get().fetch(...args);throw Error("lost grant");
+  }})};
+  await send("/announce uncertain",dm,702);
+  env.MILO_CLAIMS=ns;
+  await send("/announce uncertain",dm,702);
+  assert.equal(calls.length,0);
+});
+
+test("ambiguous briefing survives stale KV across windows and a coordinator restart",async t=>{
+  const {env,tick,calls,advance,transport}=briefingFixture(t);
+  transport.respond=()=>{throw Error("timeout")};
+  await tick();
+  advance();
+  env.MILO_KV={...env.MILO_KV,get:async k=>k.startsWith("config:")?"false":null};
+  await tick();
+  assert.equal(calls.length,1);
+});
+
+test("owner diagnostics still work when consequential operations fail closed",async t=>{
+  const {env,send,calls}=fixture(t);
+  delete env.MILO_CLAIMS;
+  await send("/whoami",dm,902);
+  assert.match(calls.at(-1).body.text,/Admin verified/);
+  await send("/pause",dm,903);
+  assert.equal(calls.length,1);
+});
+
+test("atomic booking rejects simultaneous window claims and stale releases",async t=>{
+  const ns=namespace(t);
+  const story="a".repeat(64);
+  const call=async(slot,attempt,rev,release=false)=>(await ns.get().fetch("https://claims.internal/reserve",{
+    method:"POST",body:JSON.stringify({key:"news:briefing:v1:"+slot,attempt,items:[[story,rev]],release})
+  })).status;
+  const old=crypto.randomUUID(),current=crypto.randomUUID();
+  const statuses=await Promise.all(Array.from({length:8},()=>call(3,old,1)));
+  assert.equal(statuses.filter(s=>s===201).length,1);
+  assert.equal(statuses.filter(s=>s===409).length,7);
+  assert.equal(await call(4,current,2),201);
+  await call(3,old,1,true);
+  assert.equal(await call(5,crypto.randomUUID(),2),409);
 });
