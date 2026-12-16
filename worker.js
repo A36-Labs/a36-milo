@@ -2094,7 +2094,7 @@ ${extraPersona || "None added."}
       "\n\n"
     );
 
-  const response =
+  const {response, data} =
     await fetchWithTimeout(
       endpoint,
       {
@@ -2149,8 +2149,6 @@ ${extraPersona || "None added."}
       CFG.AI_TIMEOUT
     );
 
-  const data =
-    await response.json();
 
   if (
     !response.ok
@@ -3730,8 +3728,8 @@ async function runScheduledTasks(env, scheduledTime) {
     const data = await sendText(current, chatId, text, {disablePreview:true});
     const result = data?.result;
     const confirmed = data?.ok === true && Number.isSafeInteger(result?.message_id) &&
-      result.message_id > 0 && String(result.chat?.id) === chatId &&
-      (result.message_thread_id == null || result.message_thread_id === current.topics.general);
+      result.message_id > 0 && Number.isSafeInteger(result.chat?.id) && String(result.chat.id) === chatId &&
+      (result.message_thread_id ?? null) === current.topics.general;
     return confirmed ? "confirmed" : "ambiguous";
   });
 }
@@ -5206,7 +5204,7 @@ async function tg(
     );
   }
 
-  const response =
+  const {response, data} =
     await fetchWithTimeout(
       `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`,
       {
@@ -5226,16 +5224,14 @@ async function tg(
       CFG.TELEGRAM_TIMEOUT
     );
 
-  const data =
-    await response.json();
 
   if (
     !response.ok ||
-    !data.ok
+    data?.ok !== true || data.error_code !== undefined
   ) {
     const error = new Error(`Telegram ${method} failed`);
     // A transport failure, malformed reply or server error can follow a send.
-    error.telegramRejected = data?.ok === false && data.error_code === response.status &&
+    error.telegramRejected = data?.ok === false && !("result" in data) && data.error_code === response.status &&
       [400, 401, 403, 404, 429].includes(response.status);
     throw error;
   }
@@ -5259,7 +5255,7 @@ async function fetchWithTimeout(
     );
 
   try {
-    return await fetch(
+    const response = await fetch(
       url,
       {
         ...options,
@@ -5269,6 +5265,21 @@ async function fetchWithTimeout(
           controller.signal,
       }
     );
+    // Keep the abort deadline active until the body has been consumed.
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8", {fatal:true});
+    let raw = "", bytes = 0;
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 256 * 1024) {
+        controller.abort();
+        throw new Error("Provider response too large");
+      }
+      raw += decoder.decode(value, {stream:true});
+    }
+    return {response, data:JSON.parse(raw + decoder.decode())};
   } finally {
     clearTimeout(
       timeout

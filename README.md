@@ -537,7 +537,11 @@ correction and verification labels remain authoritative.
   or a failed reservation prevent the send.
 - A separate `:outcome` key joins the UUID to a status without a second
   immediate write to the reservation key. A successful Telegram message
-  receipt for the linked destination is `confirmed`. A matching explicit
+  receipt with the linked numeric chat and exact configured General topic
+  is `confirmed`. Default General requires an unthreaded receipt. Missing
+  topic evidence for a configured thread leaves the reservation ambiguous.
+  Telegram and Gemini responses are limited to 256 KiB with the request
+  deadline active through body consumption. A matching explicit
   Telegram rejection (400, 401, 403, 404 or 429) is `failed`. A final
   eligibility check can mark the attempt `skipped`. Only a matching failed
   or skipped receipt releases stories for selection in a later window.
@@ -668,3 +672,33 @@ https://x.com/LakshDilliwal
 ---
 
 **Build. Connect. Launch.**
+
+### Duplicate administrative updates and release gate
+
+The in-flight set protects only one isolate. Two isolates can both read a
+missing KV marker before either put becomes visible. Even a successful KV
+write is not a global claim. Numeric administrator and linked-chat checks
+still apply independently. No command executes a payout, selects a winner,
+bans a member or deletes a member message. Repeated reactions and chat
+leaves can occur. Replaying an authorized setting change can overwrite a
+later pause or topic-related decision. Announcements, forced prompts,
+holiday posts and scheduled briefings can publish twice. AI quota and
+cooldown counters are approximate. Keep consequential administrative
+commands and scheduled publication out of rollout until the owner accepts
+this risk or stronger coordination is verified.
+
+The smallest stronger design is one Durable Object per bot with a private
+binding shared by all its isolates. Authenticate and authorize first. Require
+an atomic insert of a unique bot/update ID or bot/task/window key in the
+object before privileged effects, including cron. Serialize ordered setting
+changes there and reject stale revisions. Return no grant on duplicate,
+timeout, unavailable storage or unknown outcome. Commit reservation before
+dispatch and never clear ambiguous sends on timeout. Keep no message text,
+retain keys at least through the existing replay windows, and prune expired
+keys with bounded work. The design adds a binding, class migration, storage
+and request charges, latency and a new availability dependency. Require
+separate preview and production namespaces, cost review and approval first.
+Race two isolated callers in preview and require one grant, then interrupt
+after reservation and verify zero automatic resends. Drain older workers
+before cutover. On rollback pause privileged handling and preserve holds.
+No coordination binding is provisioned by this change.

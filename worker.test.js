@@ -669,11 +669,11 @@ function briefingFixture(t) {
       requests.push({url,init});
       return Response.json(data);
     }}});
-  const transport = {respond:()=>Response.json({ok:true,result:{message_id:17,chat:{id:-10}}})};
+  const transport = {respond:body=>Response.json({ok:true,result:{message_id:17,chat:{id:-10},message_thread_id:body.message_thread_id}})};
   globalThis.fetch.mock.mockImplementation(async (url,options)=>{
     const body = JSON.parse(options.body);
     calls.push({url,method:url.split("/").pop(),body,redirect:options.redirect});
-    return transport.respond();
+    return transport.respond(body);
   });
   async function tick(scheduledTime=clock.now) {
     const work = [];
@@ -1075,4 +1075,19 @@ test("Ask Radar fits complete ranked results and source URLs in one Telegram mes
   assert.match(text,/Showing 2 of 3/);
   assert.ok(text.includes(data.stories[0].url) && text.includes(data.stories[1].url));
   assert.ok(!text.includes(story(3).url));
+});
+
+test("briefing requires exact topic and bounded provider evidence",async t=>{
+  const {tick,db,transport}=briefingFixture(t);
+  transport.respond=()=>Response.json({ok:true,result:{message_id:17,chat:{id:-10}}});
+  await tick();
+  assert.match(db.get(slotKey+":outcome"),/:ambiguous$/);
+});
+
+test("oversize Telegram bodies leave the briefing on hold",async t=>{
+  const {tick,db,transport}=briefingFixture(t);
+  transport.respond=()=>Response.json({ok:true,padding:"x".repeat(262145),
+    result:{message_id:17,chat:{id:-10},message_thread_id:3}});
+  await tick();
+  assert.match(db.get(slotKey+":outcome"),/:ambiguous$/);
 });
