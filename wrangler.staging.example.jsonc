@@ -1,0 +1,30 @@
+// Template only. The owner must replace the staging placeholders in a private
+// copy and approve the deployment. Keep the initial activation flags off.
+{
+  "name": "a36-milo-staging",
+  "main": "worker.js",
+  "compatibility_date": "2026-07-31",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "keep_vars": false,
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "triggers": {"crons": []},
+  "observability": {"enabled": false},
+  "vars": {
+    "WEBHOOK_ENABLED": "false",
+    "TELEGRAM_API_ENABLED": "false",
+    "SCHEDULED_DISPATCH_ENABLED": "false",
+    "NEWS_READ_ENABLED": "false",
+    "ASK_RADAR_ENABLED": "false",
+    "NEWS_BRIEFINGS_ENABLED": "false",
+    "INTERACTIVE_AI_ENABLED": "false"
+  },
+  "kv_namespaces": [{"binding": "MILO_KV", "id": "<ISOLATED_STAGING_MILO_KV_ID>"}],
+  "durable_objects": {
+    "bindings": [{"name": "MILO_CLAIMS", "class_name": "MiloClaims"}]
+  },
+  "migrations": [{"tag": "milo-claims-v1", "new_sqlite_classes": ["MiloClaims"]}],
+  "services": [{"binding": "NEWS_READER", "service": "<PRIVATE_STAGING_NEWS_READER_SERVICE>"}],
+  "secrets": {"required": ["TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET"]}
+}

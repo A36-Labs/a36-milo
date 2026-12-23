@@ -822,6 +822,11 @@ function invocation(env) {
   return { ...env, topics: readTopics(env), settings: new Map() };
 }
 
+// Unset preserves existing deployments. Set flags require an explicit opt-in.
+function dispatchEnabled(flag) {
+  return flag === undefined || flag === "true";
+}
+
 export default {
   async fetch(request, env, ctx) {
     env = invocation(env);
@@ -840,6 +845,7 @@ export default {
       }
       const setup = pathname === "/setup-webhook";
       if (request.method !== (setup ? "POST" : "GET")) return json({ ok: false }, 405);
+      if (setup && !dispatchEnabled(env.WEBHOOK_ENABLED)) return json({ ok: false }, 404);
       if (setup) return setupTelegram(env);
       try {
         if (pathname === "/webhook-info") {
@@ -858,6 +864,7 @@ export default {
     }
 
     if (request.method === "POST" && pathname === "/webhook") {
+      if (!dispatchEnabled(env.WEBHOOK_ENABLED)) return json({ ok: false }, 404);
       if (!validWebhookSecret(env.TELEGRAM_WEBHOOK_SECRET) ||
           request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
         return new Response("Unauthorized", { status: 401 });
@@ -906,6 +913,8 @@ export default {
     env,
     ctx
   ) {
+    if (!dispatchEnabled(env.SCHEDULED_DISPATCH_ENABLED) ||
+        !dispatchEnabled(env.TELEGRAM_API_ENABLED)) return;
     ctx.waitUntil(
       runScheduledTasks(invocation(env), controller?.scheduledTime).catch(() => {
         console.error("Scheduled task failed");
@@ -5206,6 +5215,9 @@ async function tg(
   method,
   payload
 ) {
+  if (!dispatchEnabled(env.TELEGRAM_API_ENABLED)) {
+    throw new Error("Telegram API disabled.");
+  }
   if (
     !env.TELEGRAM_BOT_TOKEN
   ) {

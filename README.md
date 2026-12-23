@@ -714,20 +714,6 @@ receive the same update, experience a mocked HTTP 500 and restart with fresh
 KV. Expect exactly one outbound attempt. The injected failure emits the
 generic update failure log. No external Telegram traffic is required.
 
-Do not change the checked-in production binding during local verification.
-After separate approval add the following to the appropriate isolated
-Wrangler configuration. Merge with existing migrations and use an unused
-migration tag. Retain fetch_redirect_error and the existing compatibility date.
-
-```json
-{
-  "durable_objects": {
-    "bindings": [{"name": "MILO_CLAIMS", "class_name": "MiloClaims"}]
-  },
-  "migrations": [{"tag": "milo-claims-v1", "new_sqlite_classes": ["MiloClaims"]}]
-}
-```
-
 Check account support and current quotas before provisioning. Budget one
 object call and one logical hold per protected update or daily task,
 one to four holds per briefing and one extra call for release after a
@@ -737,10 +723,78 @@ and calls. Include index maintenance, cleanup, storage and execution time.
 A single hot bot may queue calls. Monitor claim latency, failures, queueing
 and held attempts. No pricing or production throughput is assumed.
 
-Drain old isolates and cron before switching. Reconcile recent KV attempts
-and Telegram history, verify one grant under concurrent retries in private
-preview, and confirm the exact bot and topic. Never run old and new
-publishers together. For rollback stop ingress and cron, preserve the
-object namespace and KV holds, reconcile ambiguous sends, then restore
-the previous revision with privileged dispatch paused. Do not delete the
-class, migrate backwards or resume KV-only sends while holds are unresolved.
+### Isolated staging configuration
+
+Start from [wrangler.staging.example.jsonc](./wrangler.staging.example.jsonc).
+The example is intentionally incomplete. The owner replaces the two binding
+placeholders in a private staging copy and reviews that copy without recording
+identifiers in source control or review output. Use the separate staging Worker
+name, a dedicated staging `MILO_KV` namespace, the Worker-local SQLite
+`MILO_CLAIMS` namespace, and an existing private staging `NEWS_READER` service.
+Keep public routes, workers.dev, previews, cron and observability disabled.
+
+Required staging names
+
+| Purpose | Names |
+| --- | --- |
+| Owner-managed secrets | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` |
+| Bot and destination | `BOT_USERNAME`, `ADMIN_USER_ID`, `COMMUNITY_CHAT_ID`, `TOPIC_GENERAL_ID`, `TOPIC_RADAR_ID` |
+| Additional topic mappings when used | `TOPIC_EARN_ID`, `TOPIC_EVENTS_ID`, `TOPIC_SIGNAL_ID`, `TOPIC_BASE_LAYER_ID` |
+| Staging controls | `WEBHOOK_ENABLED`, `TELEGRAM_API_ENABLED`, `SCHEDULED_DISPATCH_ENABLED`, `NEWS_READ_ENABLED`, `ASK_RADAR_ENABLED`, `NEWS_BRIEFINGS_ENABLED`, `INTERACTIVE_AI_ENABLED` |
+
+The owner enters secrets directly in the staging Worker secret store and
+independently verifies the staging bot, owner and topic mappings. Leave
+`MANAGEMENT_TOKEN`, `WEBHOOK_ORIGIN` and `GEMINI_API_KEY` unset for the initial
+rollout. Keep all staging controls at their template defaults. These controls
+block webhook processing and setup, all Telegram API calls, and scheduled
+work even if a request or scheduled event reaches the staging Worker.
+
+### Staging preflight and approval
+
+1. Verify the staging Radar reader and ingest service use the same isolated
+   `NEWS_DB` and reviewed staging `PUBLISHERS`. Verify migration history in
+   order on the Radar side: `0001_public_news.sql`,
+   `0002_immutable_discovery.sql`, `0003_ingest_nonce.sql`, then
+   `0004_review_expiry.sql`. Verify the reader recognizes review expiry using a
+   synthetic snapshot. Bind Milo only to `NEWS_READER`.
+2. Review creation of a separate staging `MILO_KV` namespace and the initial
+   SQLite `MILO_CLAIMS` migration. The forward `new_sqlite_classes` migration
+   creates `MiloClaims` on first staging deployment. If staging already has
+   migration history, retain the existing namespace and merge with that history.
+   Check that the initial migration is applied only once and use a new tag for
+   any later forward migration.
+3. Run the syntax checks and `npm test` with Node 22. The mocked smoke checks
+   exercise health, blocked webhook and Telegram access, and a scheduled event
+   that produces no work. Run the local coordination harness above to verify
+   that only one publication is attempted after a retry and restart.
+4. Obtain explicit owner approval for the reviewed staging configuration,
+   any resource creation, the first deployment and its rollback target. A first
+   deployment has no previous version, so its rollback state is staging
+   disabled with storage retained. Deploy the private staging copy only under
+   that approval. Keep webhook registration, cron, live Telegram calls and
+   Radar feature activation outside the initial deployment approval.
+5. After an approved deploy, verify the deployed version, bindings, forward
+   migration and default-off controls by metadata inspection. If an already
+   authorized private caller exists, use it for `GET /health` and confirm the
+   webhook endpoint stays disabled. Keep webhook registration, scheduled
+   dispatch, live calls and all news features off throughout the smoke test.
+
+### Staging rollback
+
+1. Stop ingress from staging callers and keep cron empty. Set
+   `WEBHOOK_ENABLED`, `SCHEDULED_DISPATCH_ENABLED` and `TELEGRAM_API_ENABLED`
+   to their template defaults and let in-flight work drain. Ensure only one
+   Worker version can publish before any later resumption.
+2. Preserve the staging `MILO_CLAIMS` namespace and migration history and the
+   same `MILO_KV` namespace, including briefing reservations and outcomes.
+   Keep the class and forward migration in place. Record the affected windows
+   and attempts without clearing holds or replaying requests.
+3. Restore the reviewed previous Worker version if it supports the same
+   bindings and dispatch controls. Keep dispatch disabled throughout. If
+   this was the first deploy or the earlier version lacks these controls,
+   leave staging disabled with its storage intact.
+4. Resolve ambiguous attempts against the destination history through the
+   owner before resuming. Preserve unresolved holds and keep privileged
+   dispatch paused. Resume only after owner approval, with the same
+   coordination bindings, independently verified destinations and a single
+   active publisher.

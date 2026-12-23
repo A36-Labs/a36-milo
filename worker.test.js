@@ -87,6 +87,33 @@ test("public health is minimal and management fails closed", async t => {
   assert.equal(calls.length,0);
 });
 
+test("disabled webhook and Telegram API gates keep staging smoke checks offline", async t => {
+  const {env, request, post, calls, reads, writes} = fixture(t);
+  env.WEBHOOK_ENABLED = "false";
+  env.TELEGRAM_API_ENABLED = "false";
+  assert.deepEqual(await (await request("/health")).json(), {ok:true,status:"online"});
+  assert.equal((await post("{")).status, 404);
+  assert.equal((await request("/setup-webhook","POST",auth)).status, 404);
+  assert.equal((await request("/webhook-info","GET",auth)).status, 502);
+  assert.equal((await request("/telegram-status","GET",auth)).status, 502);
+  assert.equal(calls.length+reads.length+writes.length, 0);
+});
+
+test("staging schedule and Telegram gates each prevent scheduled work before reservation", async t => {
+  const {env, calls, reads, writes} = fixture(t);
+  for (const [key,value] of [
+    ["SCHEDULED_DISPATCH_ENABLED","false"],
+    ["TELEGRAM_API_ENABLED","false"],
+  ]) {
+    env[key] = value;
+    await worker.scheduled({scheduledTime:Date.now()},env,{
+      waitUntil: () => assert.fail("Disabled scheduled dispatch queued work"),
+    });
+    delete env[key];
+  }
+  assert.equal(calls.length+reads.length+writes.length, 0);
+});
+
 test("setup uses only configured HTTPS origin and diagnostics redact upstream data", async t => {
   const {env,request,calls} = fixture(t);
   delete env.GEMINI_API_KEY;
@@ -474,7 +501,7 @@ test("irrelevant chatter and foreign bot commands consume no persistent writes",
 test("repository sources contain no retired event provider or old opportunity URL", () => {
   const files = [
     "worker.js", "news.js", "topics.js", "knowledge.js", "worker.test.js",
-    "coordination-integration.mjs", "package.json", "wrangler.jsonc",
+    "coordination-integration.mjs", "package.json", "wrangler.jsonc", "wrangler.staging.example.jsonc",
     "AGENTS.md", "README.md", "SECURITY.md", "SECURITY-REVIEW.md",
     "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "LICENSE", "NOTICE", ".gitignore",
     ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/ISSUE_TEMPLATE/feature_request.yml",
