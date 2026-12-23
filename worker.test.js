@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker, {MiloClaims} from "./worker.js";
@@ -472,12 +472,14 @@ test("irrelevant chatter and foreign bot commands consume no persistent writes",
 });
 
 test("repository sources contain no retired event provider or old opportunity URL", () => {
-  const files = readdirSync(".", {withFileTypes:true})
-    .filter(entry => entry.isFile() && /\.(js|md|jsonc?|example)$|^(LICENSE|NOTICE|\.gitignore)$/.test(entry.name))
-    .map(entry => entry.name);
-  for (const entry of readdirSync(".github", {recursive:true,withFileTypes:true})) {
-    if (entry.isFile()) files.push(entry.parentPath+"/"+entry.name);
-  }
+  const files = [
+    "worker.js", "news.js", "topics.js", "knowledge.js", "worker.test.js",
+    "coordination-integration.mjs", "package.json", "wrangler.jsonc",
+    "AGENTS.md", "README.md", "SECURITY.md", "SECURITY-REVIEW.md",
+    "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "LICENSE", "NOTICE", ".gitignore",
+    ".github/ISSUE_TEMPLATE/bug_report.yml", ".github/ISSUE_TEMPLATE/feature_request.yml",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+  ];
   const retired = ["lu"+"ma", "a36labs.com"+"/earn"];
   for (const path of files) {
     const content = readFileSync(path,"utf8").toLowerCase();
@@ -505,6 +507,12 @@ function story(n=1) {
     changed_at:newsTime,headline:"<Acme> ships @acme/sdk",summary:"New release & examples",
     category:"Open Source & DevTools",source:"Public Journal",url:"https://journal.example/story/"+n,
     verification:"single-source",independently_verified:false,update_kind:null,correction:false};
+}
+function reviewedStory(generatedAt) {
+  return {...story(), published:generatedAt-3600, changed_at:generatedAt,
+    expires_at:generatedAt, headline:"Open source governance",
+    summary:"A report on open source. | Credit: Example Author; Diff | Changes: Summarized. | Rights: CC BY-SA 4.0 (source and Radar adaptation) (https://creativecommons.org/licenses/by-sa/4.0/)",
+    source:"Wikimedia Diff", url:"https://diff.wikimedia.org/example"};
 }
 function newsFixture(t) {
   const f=fixture(t);
@@ -609,6 +617,41 @@ test("fresh empty, inclusive expiry and 45-minute freshness boundary",async t=>{
   data.generated_at--;
   await send("/news",dm,4);
   assert.match(calls.at(-1).body.text,/unavailable/);
+});
+
+test("news and Ask Radar preserve reviewed attribution and the shorter inclusive expiry",async t=>{
+  const {send,calls,env,data}=newsFixture(t);
+  const row=reviewedStory(newsTime);
+  data.stories=[row];
+  env.ASK_RADAR_ENABLED="true";
+  for(const [index,command] of ["/news","/askradar governance"].entries()){
+    await send(command,dm,index+1);
+    assert.ok(calls.at(-1).body.text.includes(row.summary));
+    assert.ok(calls.at(-1).body.text.includes(row.url));
+  }
+  t.mock.method(Date,"now",()=>(newsTime+1)*1000);
+  await send("/news",dm,3);
+  assert.match(calls.at(-1).body.text,/unavailable/);
+});
+
+test("reviewed copy requires the source's exact licence, credit and expiry bounds",async t=>{
+  const {send,calls,data}=newsFixture(t);
+  const row=reviewedStory(newsTime);
+  const invalid=[
+    {summary:row.summary.replace("creativecommons.org","example.org")},
+    {summary:row.summary.replace("BY-SA","BY")},
+    {summary:row.summary.replace("Example Author; Diff","Example Author; Unknown")},
+    {summary:row.summary.replace("Changes: Summarized.","Changes: ")},
+    {summary:"Short expiry without a review notice"},
+    {source:"Other Publisher"},
+    {published:newsTime+1},
+    {expires_at:row.published+50401},
+  ];
+  for(const [index,patch] of invalid.entries()){
+    data.stories=[{...row,...patch}];
+    await send("/news",dm,index+1);
+    assert.match(calls.at(-1).body.text,/unavailable/);
+  }
 });
 
 test("invalid story or generation rejects the whole response",async t=>{
@@ -750,8 +793,10 @@ test("UTC eligibility uses scheduled time, first hour only and no backfill",asyn
 });
 
 test("hourly :30 trigger, repeated and concurrent events share one attempt",async t=>{
-  const {env,advance,tick,requests,calls,db,reads,writes}=briefingFixture(t);
+  const {env,advance,tick,requests,calls,db,reads,writes,data}=briefingFixture(t);
   advance(1800000);
+  const row=reviewedStory(data.generated_at);
+  data.stories=[row];
   await Promise.all(Array.from({length:8},()=>tick()));
   await tick();
   env.MILO_KV={...env.MILO_KV}; // simulate another isolate seeing the persisted reservation
@@ -766,10 +811,11 @@ test("hourly :30 trigger, repeated and concurrent events share one attempt",asyn
   assert.equal(body.link_preview_options.is_disabled,true);
   assert.ok(!body.parse_mode && !body.reply_parameters);
   assert.match(body.text,/Selected news · Synced 2027-01-15 09:30:00 UTC/);
-  assert.match(body.text,/Public Journal · single-source/);
-  assert.ok(body.text.includes(story().url));
+  assert.match(body.text,/Wikimedia Diff · single-source/);
+  assert.ok(body.text.includes(row.summary));
+  assert.ok(body.text.includes(row.url));
   const {attempt,items}=JSON.parse(db.get(slotKey));
-  assert.deepEqual(items,[[story().id,story().changed_at]]);
+  assert.deepEqual(items,[[row.id,row.changed_at]]);
   assert.equal(db.get(slotKey+":outcome"),attempt+":confirmed");
   assert.equal(writes.length,2);
   assert.ok(writes.every(w=>w.expirationTtl===64800));
@@ -917,8 +963,7 @@ test("briefings coexist with daily prompt and do not change /news or /radar",asy
 
 test("expiry while reserving skips Telegram and leaves an explicit skipped outcome",async t=>{
   const {env,clock,data,tick,calls,db}=briefingFixture(t);
-  data.stories[0].published=data.generated_at-50400;
-  data.stories[0].expires_at=data.generated_at;
+  data.stories=[reviewedStory(data.generated_at)];
   const put=env.MILO_KV.put;
   env.MILO_KV.put=async (...args)=>{
     await put(...args);

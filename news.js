@@ -14,6 +14,22 @@ const categories = new Set([
 ]);
 const updates = new Set([null,"correction","corrected","update","updated","developing","extends","extension"]);
 
+// Match Radar's reviewedSummary contract. The private reader owns publisher approval.
+const ccBy = "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)";
+const ccBySa = "CC BY-SA 4.0 (source and Radar adaptation) (https://creativecommons.org/licenses/by-sa/4.0/)";
+const reviewedTerms = new Map([
+  ["Open Knowledge Foundation", ["Open Knowledge Foundation", ccBy]],
+  ["Wikimedia Diff", ["Diff", ccBySa]],
+  ["NCSC UK", ["UK NCSC", "Open Government Licence v3.0 (https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/)"]],
+  ["NASA News", ["NASA", "NASA original factual news"]],
+  ["ECB", ["ECB", "ECB unsigned institutional release"]],
+  ["Federal Reserve", ["Board of Governors of the Federal Reserve System", "Board-original public domain"]],
+  ["Stack Overflow Blog", ["Stack Overflow", ccBySa]],
+  ["Go Blog", ["Go team", ccBy]],
+  ["European Digital Rights", ["EDRi", ccBy]],
+  ["Bitcoin Optech", ["Bitcoin Optech", "Optech-original public domain"]],
+]);
+
 function check(ok) {
   if (!ok) throw new Error("Invalid news response");
 }
@@ -29,6 +45,30 @@ function plain(value, max, packages = false, empty = false) {
   const scoped = /(?<!\S)@[a-z][a-z0-9-]{0,31}\/[a-z][a-z0-9-]{0,63}(?=[.,!?]?(?:\s|$))/g;
   check(!(packages ? value.replace(scoped, "") : value).includes("@"));
   check(!/https?:\/\/|(?:bot)?\p{Nd}{6,}:[\p{L}\p{N}_-]{25,}|(?<![\p{L}\p{N}_])bearer\s+\S+|(?<![\p{L}\p{N}_])(?:api[_-]?key|token|chat_id|message_thread_id|password)\s*[:=]/iu.test(value.replace(/[İı]/g,"i")));
+}
+
+function reviewedText(value, max) {
+  plain(value, max);
+  check(value.trim() === value && !/[<>|]|&(?:#[\w]+|[a-z]+);|\/\/|\b(?:https?|ftp|file|mailto|tel|data|javascript):|[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\.[a-z]{2,63}\b|\+?\p{Nd}[\p{Nd} ()-]{8,}\p{Nd}/iu.test(value));
+}
+
+function reviewedSummary(row) {
+  const {source, summary} = row;
+  if (typeof summary !== "string" || !summary.includes(" | Credit: ")) return false;
+  const terms = reviewedTerms.get(source);
+  const parts = summary.split(" | ");
+  check(terms && Array.from(summary).length <= 320 && parts.length === 4);
+  const [publisher, notice] = terms;
+  const [original, credit, changes, rights] = parts;
+  const suffix = "; " + publisher;
+  check(credit.startsWith("Credit: ") && credit.endsWith(suffix) &&
+    changes.startsWith("Changes: ") && rights === "Rights: " + notice);
+  const author = credit.slice("Credit: ".length, -suffix.length);
+  check(!author.includes(";") && (source !== "ECB" || author === publisher));
+  reviewedText(author, 80);
+  reviewedText(original, 240);
+  reviewedText(changes.slice("Changes: ".length), 100);
+  return true;
 }
 
 // Publisher authorization belongs to Radar. Validate syntax before URL normalization.
@@ -68,12 +108,18 @@ function validate(data, terms) {
     seen.add(r.id);
     check(timestamp(r.changed_at) && r.changed_at <= generated_at &&
       timestamp(r.published) && r.published <= generated_at + 300 &&
-      r.expires_at === r.published + 50400 && r.expires_at >= now);
+      timestamp(r.expires_at) && r.expires_at >= now);
     check(categories.has(r.category) && r.independently_verified === false &&
       ["single-source","multiple reports, independence unknown"].includes(r.verification) &&
       updates.has(r.update_kind) && r.correction === ["correction","corrected"].includes(r.update_kind));
-    plain(r.headline,220,true);
-    plain(r.summary,320,true,true);
+    if (reviewedSummary(r)) {
+      check(r.published <= generated_at && r.expires_at <= r.published + 50400);
+      reviewedText(r.headline,220);
+    } else {
+      check(r.expires_at === r.published + 50400);
+      plain(r.headline,220,true);
+      plain(r.summary,320,true,true);
+    }
     plain(r.source,100);
     articleURL(r.url);
     const score = relevance(r, terms);

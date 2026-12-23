@@ -461,6 +461,14 @@ give an unavailable reply and the official channel. A fresh empty result
 is explicit. Compact JSON is capped at 32 KiB. Up to three whole stories
 fit within 3,900 UTF-16 units with an omission notice if needed.
 
+Reviewed Radar copy can expire before the usual 14-hour ceiling. The reader
+and ingestion service require Radar's review-expiry migration on `NEWS_DB`
+before serving this copy. Milo checks the earlier inclusive expiry and the
+publisher-specific credit, change notice and rights format. Replies and
+briefings preserve the complete notice, licence link where required and
+canonical article URL as plain text. The repository licence applies to
+Milo code and documentation. Each reviewed story carries its own rights notice.
+
 Each eligible command adds at most one service request. No new KV keys,
 AI calls, conversation storage, previews or scheduled activity are added.
 
