@@ -18,6 +18,7 @@
 import { A36_KNOWLEDGE, PUBLIC_COMMANDS, commandKey, knowledgeIntent, publicCommandReply, urls } from "./knowledge.js";
 import { incomingTopic, readTopics, relevant } from "./topics.js";
 import { askRadar, briefingWindow, publishBriefing, recentNews } from "./news.js";
+import { selectGreeting } from "./greetings.js";
 
 const CFG = Object.freeze({
   MODEL: "gemini-3.5-flash-lite",
@@ -3704,7 +3705,7 @@ async function runScheduledTasks(env, scheduledTime) {
     return;
   }
 
-  if (
+  if (dispatchEnabled(env.GREETINGS_ENABLED) &&
     await getBooleanSetting(
       env,
       "config:holidays_enabled",
@@ -3713,7 +3714,8 @@ async function runScheduledTasks(env, scheduledTime) {
   ) {
     await sendHolidayGreeting(
       env,
-      false
+      false,
+      scheduledTime
     );
   }
 
@@ -3751,7 +3753,61 @@ async function runScheduledTasks(env, scheduledTime) {
   }, (key, attempt, items, release) => reserveEffect(env,key,attempt,items,release));
 }
 
-async function sendHolidayGreeting(env, force) {
+function greetingDate(local) {
+  return `${local.year}-${pad(local.month)}-${pad(local.day)}`;
+}
+
+async function sendCalendarGreeting(env, force, scheduledTime) {
+  const skip = message => ({ sent: false, message });
+  if (!dispatchEnabled(env.WEBHOOK_ENABLED) ||
+      !dispatchEnabled(env.SCHEDULED_DISPATCH_ENABLED) ||
+      !dispatchEnabled(env.TELEGRAM_API_ENABLED) ||
+      env.INTERACTIVE_AI_ENABLED !== "true" || !env.TELEGRAM_BOT_TOKEN ||
+      !env.MILO_KV || !env.MILO_CLAIMS || env.topics?.general === undefined ||
+      await getBooleanSetting(env, "config:paused", false) ||
+      !await getBooleanSetting(env, "config:holidays_enabled", true)) {
+    return skip("Calendar greetings are unavailable.");
+  }
+
+  const now = Date.now();
+  const local = await localDateParts(env, now);
+  const date = greetingDate(local);
+  if (!force) {
+    if (!Number.isSafeInteger(scheduledTime) || scheduledTime <= 0 || scheduledTime > now ||
+        local.hour !== await getHolidayHour(env)) return skip("It is not the greeting hour.");
+    const scheduled = await localDateParts(env, scheduledTime);
+    if (greetingDate(scheduled) !== date || scheduled.hour !== local.hour) {
+      return skip("The scheduled greeting window has passed.");
+    }
+  }
+
+  const item = selectGreeting(date);
+  if (!item) return skip("No calendar greeting is configured for today.");
+  const chatId = await getCommunityChatId(env);
+  if (!chatId) return skip("Community chat is not linked.");
+
+  // Share the day fence with scheduled legacy observances. The event marker
+  // records the selected greeting before sending, even if delivery is uncertain.
+  const dayKey = `observance:sent:${date}`;
+  const eventKey = `greetings:sent:${date}:${item.id}`;
+  if (await kvGet(env, dayKey) || await kvGet(env, eventKey) ||
+      !await reserveEffect(env, dayKey)) return skip("Today’s greeting is already reserved.");
+  await kvPut(env, eventKey, "1", { expirationTtl: 4 * 86400 });
+  if (greetingDate(await localDateParts(env)) !== date) return skip("The greeting date has passed.");
+  await sendText(env, chatId, item.text, { disablePreview: true });
+  return { sent: true, message: "Sent today’s calendar greeting." };
+}
+
+async function sendHolidayGreeting(env, force, scheduledTime) {
+  if (env.GREETINGS_ENABLED !== undefined) {
+    if (env.GREETINGS_ENABLED !== "true") return { sent: false, message: "Holiday greetings are off." };
+    try {
+      return await sendCalendarGreeting(env, force, scheduledTime);
+    } catch {
+      console.error("Calendar greeting failed");
+      return { sent: false, message: "Calendar greeting could not be confirmed." };
+    }
+  }
   if (env.topics?.general === undefined) {
     return { sent: false, message: "Configure a valid General destination first." };
   }
@@ -4191,11 +4247,12 @@ async function observancesForDate(
 }
 
 async function localDateParts(
-  env
+  env,
+  now = Date.now()
 ) {
   const date =
     new Date(
-      Date.now() +
+      now +
       (
         await getTimezoneOffset(
           env

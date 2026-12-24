@@ -24,7 +24,7 @@ export {MiloClaims} from './worker.js';
 export default {async fetch(req,env){const pending=[];const response=await worker.fetch(req,env,{waitUntil:p=>pending.push(p)});await Promise.all(pending);return response;}}
 `,
       },
-      ...["worker.js", "news.js", "knowledge.js", "topics.js"].map((file) => ({
+      ...["worker.js", "news.js", "knowledge.js", "topics.js", "greetings.js"].map((file) => ({
         type: "ESModule",
         path: resolve(file),
         contents: readFileSync(file, "utf8"),

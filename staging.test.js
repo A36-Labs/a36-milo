@@ -18,6 +18,7 @@ const expected = {
     WEBHOOK_ENABLED: "false",
     TELEGRAM_API_ENABLED: "false",
     SCHEDULED_DISPATCH_ENABLED: "false",
+    GREETINGS_ENABLED: "false",
     NEWS_READ_ENABLED: "false",
     ASK_RADAR_ENABLED: "false",
     NEWS_BRIEFINGS_ENABLED: "false",

@@ -305,6 +305,49 @@ Daily prompt: 7:00 PM local time
 
 Cloudflare Cron Triggers use UTC. Milo applies its configured timezone offset internally.
 
+### Curated greetings calendar
+
+`GREETINGS_ENABLED` is off in the staging template. Setting it to the literal
+string `true` selects the curated calendar for scheduled greetings and
+`/holidaytoday`. Leaving it unset keeps the existing observance calendar and
+custom entries in use. Setting it to `false` disables holiday publication.
+The daily prompt and `/today` keep their existing behavior.
+
+Calendar greetings use the linked community’s General destination and respect
+pause, `/setholidays`, `WEBHOOK_ENABLED`, `TELEGRAM_API_ENABLED` and
+`SCHEDULED_DISPATCH_ENABLED`. The curated path also requires
+`INTERACTIVE_AI_ENABLED` to be explicitly on as a rollout gate. Greeting
+text comes from the calendar. Leave `GEMINI_API_KEY` unset when testing
+greetings alone.
+
+The calendar uses the same local-day calculation as daily prompts.
+`COMMUNITY_UTC_OFFSET_MINUTES` defaults to the Asia/Kolkata offset (UTC+05:30)
+and can be overridden by the owner’s existing saved timezone setting.
+`HOLIDAY_POST_HOUR_LOCAL` sets the greeting hour unless the owner saved one.
+A delayed scheduled event may run only during its original local date and hour.
+
+Review [greetings.js](./greetings.js) to add or verify dates. Use a recurring
+month and day for fixed observances. Use explicit ISO dates for each year of
+a movable festival, and record the relevant region or tradition. Hanukkah
+uses its opening evening, and the Thanksgiving entry is for the United
+States. Check Eid dates with the relevant local community before enabling
+them. For an anniversary, verify the exact date against an official history
+and describe the milestone used, such as incorporation, first opening,
+or public launch. Keep uncertain entries disabled with an owner TODO.
+Update the year-specific entries before the next year and run the offline
+tests with any calendar edit.
+
+Milo posts at most one curated greeting per local day, even after a
+community relink. Higher-priority festivals and observances take precedence
+over anniversaries. The owner command shares the same daily reservation
+and can send outside the configured hour. A due greeting uses the existing
+`MILO_CLAIMS` day hold, checks the legacy observance marker, and writes
+`greetings:sent:<date>:<event-id>` in `MILO_KV` before sending. The marker
+retains no message or destination details and expires after four days.
+Allow two additional marker reads, one write, one claim call and at most one
+Telegram send per due invocation. An ambiguous result keeps the reservation.
+The owner should reconcile destination history before any manual recovery.
+
 ## Public commands
 
 ```text
@@ -740,7 +783,7 @@ Required staging names
 | Owner-managed secrets | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` |
 | Bot and destination | `BOT_USERNAME`, `ADMIN_USER_ID`, `COMMUNITY_CHAT_ID`, `TOPIC_GENERAL_ID`, `TOPIC_RADAR_ID` |
 | Additional topic mappings when used | `TOPIC_EARN_ID`, `TOPIC_EVENTS_ID`, `TOPIC_SIGNAL_ID`, `TOPIC_BASE_LAYER_ID` |
-| Staging controls | `WEBHOOK_ENABLED`, `TELEGRAM_API_ENABLED`, `SCHEDULED_DISPATCH_ENABLED`, `NEWS_READ_ENABLED`, `ASK_RADAR_ENABLED`, `NEWS_BRIEFINGS_ENABLED`, `INTERACTIVE_AI_ENABLED` |
+| Staging controls | `WEBHOOK_ENABLED`, `TELEGRAM_API_ENABLED`, `SCHEDULED_DISPATCH_ENABLED`, `GREETINGS_ENABLED`, `NEWS_READ_ENABLED`, `ASK_RADAR_ENABLED`, `NEWS_BRIEFINGS_ENABLED`, `INTERACTIVE_AI_ENABLED` |
 
 The owner enters secrets directly in the staging Worker secret store and
 independently verifies the staging bot, owner and topic mappings. Leave
@@ -786,7 +829,8 @@ work even if a request or scheduled event reaches the staging Worker.
    to their template defaults and let in-flight work drain. Ensure only one
    Worker version can publish before any later resumption.
 2. Preserve the staging `MILO_CLAIMS` namespace and migration history and the
-   same `MILO_KV` namespace, including briefing reservations and outcomes.
+   same `MILO_KV` namespace, including briefing and greeting reservations and
+   briefing outcomes.
    Keep the class and forward migration in place. Record the affected windows
    and attempts without clearing holds or replaying requests.
 3. Restore the reviewed previous Worker version if it supports the same

@@ -114,6 +114,88 @@ test("staging schedule and Telegram gates each prevent scheduled work before res
   assert.equal(calls.length+reads.length+writes.length, 0);
 });
 
+function greetingFixture(t, time = "2026-11-08T03:30:00Z") {
+  const f = fixture(t);
+  const clock = { now: Date.parse(time) };
+  t.mock.method(Date, "now", () => clock.now);
+  Object.assign(f.env, { GREETINGS_ENABLED: "true", INTERACTIVE_AI_ENABLED: "true" });
+  f.db.set("config:daily_enabled", "false");
+  return { ...f, clock, async tick(scheduledTime = clock.now) {
+    const work = [];
+    await worker.scheduled({scheduledTime}, f.env, {waitUntil: p => work.push(p)});
+    await Promise.all(work);
+  }};
+}
+
+test("calendar uses the existing local day boundary and rejects an old scheduled event", async t => {
+  const {env, tick, clock, calls, db} = greetingFixture(t, "2026-12-31T18:29:00Z");
+  env.HOLIDAY_POST_HOUR_LOCAL = "0";
+  const earlier = clock.now;
+  await tick();
+  clock.now += 60000;
+  await tick(earlier);
+  assert.equal(calls.length, 0);
+  await tick();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.message_thread_id, 3);
+  assert.equal(calls[0].body.link_preview_options.is_disabled, true);
+  assert.match(calls[0].body.text, /^Happy New Year!/);
+  assert.ok(db.has("greetings:sent:2027-01-01:new-year"));
+});
+
+test("curated greetings honor disabled flags, owner settings and missing coordination", async t => {
+  const {env, db, tick, calls, writes} = greetingFixture(t);
+  for (const flag of ["GREETINGS_ENABLED", "WEBHOOK_ENABLED", "TELEGRAM_API_ENABLED",
+    "SCHEDULED_DISPATCH_ENABLED", "INTERACTIVE_AI_ENABLED"]) {
+    const old = env[flag];
+    env[flag] = "false";
+    await tick();
+    if (old === undefined) delete env[flag];
+    else env[flag] = old;
+  }
+  db.set("config:holidays_enabled", "false");
+  await tick();
+  db.delete("config:holidays_enabled");
+  db.set("config:paused", "true");
+  await tick();
+  db.delete("config:paused");
+  delete env.MILO_CLAIMS;
+  await tick();
+  assert.equal(calls.length + writes.length, 0);
+});
+
+test("calendar deduplicates ambiguous sends across concurrent events, stale KV and owner sends", async t => {
+  const {env, db, tick, send} = greetingFixture(t);
+  const attempts = [];
+  globalThis.fetch.mock.mockImplementation(async (url, options) => {
+    const body = JSON.parse(options.body);
+    attempts.push({url, redirect: options.redirect, body});
+    if (body.chat_id === "-10") throw new Error("simulated lost Telegram reply");
+    return Response.json({ok: true, result: {}});
+  });
+  await Promise.all([tick(), tick(), tick()]);
+  const key = "greetings:sent:2026-11-08:diwali";
+  assert.equal(db.get(key), "1");
+  const kv = env.MILO_KV;
+  env.MILO_KV = { ...kv, get: name => name === key ? null : kv.get(name) };
+  await tick();
+  await send("/holidaytoday", dm);
+  const publications = attempts.filter(call => call.body.chat_id === "-10");
+  assert.equal(publications.length, 1);
+  assert.match(publications[0].body.text, /^Happy Diwali/);
+  assert.ok(attempts.every(call => call.redirect === "error" &&
+    call.url === "https://api.telegram.org/botstub/sendMessage"));
+});
+
+test("unset greetings flag retains the existing scheduled observance", async t => {
+  const {env, db, tick, calls} = greetingFixture(t, "2026-12-25T03:30:00Z");
+  delete env.GREETINGS_ENABLED;
+  await tick();
+  assert.equal(calls.length, 1);
+  assert.ok(db.has("observance:sent:2026-12-25"));
+  assert.equal(db.has("greetings:sent:2026-12-25:christmas"), false);
+});
+
 test("setup uses only configured HTTPS origin and diagnostics redact upstream data", async t => {
   const {env,request,calls} = fixture(t);
   delete env.GEMINI_API_KEY;
