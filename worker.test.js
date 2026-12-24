@@ -927,7 +927,7 @@ test("hourly :30 trigger, repeated and concurrent events share one attempt",asyn
   assert.deepEqual(items,[[row.id,row.changed_at]]);
   assert.equal(db.get(slotKey+":outcome"),attempt+":confirmed");
   assert.equal(writes.length,2);
-  assert.ok(writes.every(w=>w.expirationTtl===64800));
+  assert.ok(writes.every(w=>w.expirationTtl===108000));
   assert.ok(!reads.some(key=>/context|followup|usage:ai/.test(key)));
   assert.ok([...db.keys()].every(k=>k.startsWith("config:") || k.startsWith("news:briefing:v1:")));
   assert.doesNotMatch(JSON.stringify([...db.values()]),/Acme|Journal|https|chat_id|message_id/);
@@ -1158,6 +1158,34 @@ test("Ask Radar posts only normalized keywords, no user data, AI or follow-up st
   assert.deepEqual([...db.keys()],["telegram:update:1","telegram:update:2"]);
   assert.ok([...db.values()].every(v=>v==="1"));
   assert.doesNotMatch(JSON.stringify([logs,reads]),/acme|東京|askradar|context|followup|usage:ai/i);
+});
+
+test("/news and /askradar render the same confirmed headline link after 14 hours",async t=>{
+  const {send,requests,data,calls}=askFixture(t);
+  const row=data.stories[0];
+  row.published=newsTime-23*3600;
+  row.expires_at=row.published+86400;
+  await send("/news",dm,1);
+  await send("/askradar acme",dm,2);
+  assert.deepEqual(requests.map(r=>new URL(r.url).pathname),["/v1/news/recent","/v1/news/search"]);
+  assert.equal(calls.length,2);
+  const expected=[row.headline,row.summary,row.category+" · "+row.source,row.url].join("\n");
+  for (const {body} of calls) {
+    assert.ok(body.text.endsWith(expected));
+    assert.equal(body.text.match(/https:\/\//g).length,1);
+    assert.equal(body.link_preview_options.is_disabled,true);
+  }
+});
+
+test("briefings suppress an older confirmed headline link across more than five windows",async t=>{
+  const {data,tick,calls,advance}=briefingFixture(t);
+  const row=data.stories[0];
+  row.expires_at=row.published+86400;
+  await tick();
+  assert.match(calls[0].body.text,/<Acme> ships @acme\/sdk/);
+  advance(6*3*hourMs);
+  await tick();
+  assert.equal(calls.length,1);
 });
 
 test("Ask Radar respects webhook, owner, link, topic, pause and bot guards",async t=>{

@@ -1,0 +1,11 @@
+// Merge these fields into the owner's private Milo config. Keep other bindings and vars.
+{
+  "services": [
+    {"binding": "NEWS_READER", "service": "a36-news-reader"}
+  ],
+  "vars": {
+    "NEWS_READ_ENABLED": "false",
+    "ASK_RADAR_ENABLED": "false",
+    "NEWS_BRIEFINGS_ENABLED": "false"
+  }
+}

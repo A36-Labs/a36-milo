@@ -82,6 +82,7 @@ function articleURL(url) {
 }
 
 const timestamp = t => Number.isSafeInteger(t) && t > 0;
+const headlineLink = r => r.expires_at === r.published + 86400;
 
 // Match SQLite lower() on the reader, without locale-dependent case folding.
 const fold = value => value.replace(/[A-Z]/g, c => c.toLowerCase());
@@ -116,9 +117,9 @@ function validate(data, terms) {
       check(r.published <= generated_at && r.expires_at <= r.published + 50400);
       reviewedText(r.headline,220);
     } else {
-      check(r.expires_at === r.published + 50400);
+      check(r.expires_at === r.published + 50400 || headlineLink(r));
       plain(r.headline,220,true);
-      plain(r.summary,320,true,true);
+      plain(r.summary,headlineLink(r) ? 300 : 320,true,!headlineLink(r));
     }
     plain(r.source,100);
     articleURL(r.url);
@@ -132,6 +133,9 @@ function validate(data, terms) {
 }
 
 function block(r) {
+  if (headlineLink(r)) {
+    return [r.headline, r.summary, [r.category,r.source].join(" · "), r.url].join("\n");
+  }
   const label = r.correction ? "Correction" : r.update_kind;
   return [[label, r.headline].filter(Boolean).join(" · "), r.summary,
     [r.category,r.source,r.verification].join(" · "), r.url].filter(Boolean).join("\n");
@@ -247,7 +251,7 @@ export function briefingWindow(scheduledTime) {
 // One guard per live KV binding. Keep only the slot number, never news content.
 const lastSlot = new WeakMap();
 const reservationKey = slot => "news:briefing:v1:" + slot;
-const retention = {expirationTtl:18 * 3600};
+const retention = {expirationTtl:30 * 3600};
 
 async function previousAttempt(kv, slot, stories) {
   const key = reservationKey(slot);
@@ -279,8 +283,8 @@ export async function publishBriefing(env, slot, budget, send, reserve) {
   const data = await loadNews(env.NEWS_READER);
   if (!data?.stories.length) return;
 
-  // A story can be eligible for 14 hours plus five minutes of publisher skew.
-  const previous = await Promise.all(Array.from({length:5}, (_,i) =>
+  // A headline link can be eligible for 24 hours plus five minutes of publisher skew.
+  const previous = await Promise.all(Array.from({length:9}, (_,i) =>
     previousAttempt(kv, slot-1-i, data.stories)));
   const held = new Set(previous.flat());
   const stories = data.stories.filter(r => !held.has(r.id));

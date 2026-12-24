@@ -601,10 +601,10 @@ correction and verification labels remain authoritative.
   revisions. If a send or outcome write is interrupted, the reservation
   alone suppresses replay. This can lose a briefing. No background replay
   or catch-up runs.
-- Both keys expire after 18 hours. Check five prior windows to cover the
-  reader's 14-hour lifetime and five-minute future tolerance, including
+- Both keys expire after 30 hours. Check nine prior windows to cover the
+  24-hour headline-link lifetime and five-minute future tolerance, including
   delayed events. History applies across relinks and contains no chat IDs.
-  Per eligible event allow one reader request, up to eleven delivery-state
+  Per eligible event allow one reader request, up to nineteen delivery-state
   reads, two writes and one Telegram message, plus existing configuration
   reads and the final recheck. Normally eight opportunities per day give
   at most 16 additional writes without duplicate triggers. Skips before
