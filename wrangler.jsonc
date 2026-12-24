@@ -29,6 +29,15 @@
     }
   ],
 
+  "durable_objects": {
+    "bindings": [
+      { "name": "MILO_CLAIMS", "class_name": "MiloClaims" }
+    ]
+  },
+  "migrations": [
+    { "tag": "milo-claims-v1", "new_sqlite_classes": ["MiloClaims"] }
+  ],
+
   // Secret names only. Never add the real values here.
   "secrets": {
     "required": [
