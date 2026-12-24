@@ -539,7 +539,7 @@ test("deterministic questions use official sources with no live claims", async t
     ["How do milestone-based grants work?","https://earn.a36labs.com"],
     ["Who approves submissions and payouts?","Sponsors independently"],
     ["How can we collaborate with A36?","partnerships@a36labs.com"],
-    ["What’s the latest funding news?","https://t.me/A36Labs"],
+    ["What’s the latest funding news?","https://t.me/A36Global/2973"],
     ["Where is the A36 newsletter?","https://a36signal.substack.com"],
     ["Where can I find Base Layer?","https://www.youtube.com/@a36labs"],
     ["How do I join the Telegram community?","https://t.me/A36Global"],
@@ -647,7 +647,7 @@ test("news stays official when disabled, /radar and ordinary questions never req
   await send("Any funding news?",{from:{id:33}},5);
   assert.equal(requests.length,0);
   assert.equal(calls.length,5);
-  assert.ok(calls.every(c=>c.body.text===calls[0].body.text && c.body.text.includes("https://t.me/A36Labs")));
+  assert.ok(calls.every(c=>c.body.text===calls[0].body.text && c.body.text.includes("https://t.me/A36Global/2973") && c.body.text.includes("https://discord.gg/QBcFM6vNZH")));
 });
 
 test("news respects authentication, community, pause, topic and owner gates",async t=>{
@@ -706,7 +706,7 @@ test("missing or failing reader never uses public fetch",async t=>{
     await send("/news",dm,i);
   }
   assert.equal(calls.length,bindings.length);
-  assert.ok(calls.every(c=>c.method==="sendMessage" && /unavailable.*\n.*t\.me\/A36Labs/.test(c.body.text)));
+  assert.ok(calls.every(c=>c.method==="sendMessage" && /unavailable.*\n.*t\.me\/A36Global\/2973/.test(c.body.text)));
 });
 
 test("fresh empty, inclusive expiry and 45-minute freshness boundary",async t=>{
@@ -1066,7 +1066,7 @@ test("briefings coexist with daily prompt and do not change /news or /radar",asy
   await send("/radar",dm,2);
   assert.equal(requests.length,2);
   assert.match(calls[2].body.text,/A36 Radar · Synced/);
-  assert.match(calls[3].body.text,/official channel/);
+  assert.match(calls[3].body.text,/Telegram Radar|Follow Radar on Telegram/);
   assert.ok(calls.every(c=>c.method==="sendMessage"));
 });
 
@@ -1116,7 +1116,7 @@ test("Ask Radar requires both opt-ins and a private binding", async t=>{
   await send("/askradar acme",dm,4);
   assert.equal(requests.length,0);
   assert.equal(calls.length,4);
-  assert.ok(calls.every(c=>c.method==="sendMessage" && /unavailable.*\n.*t\.me\/A36Labs/.test(c.body.text)));
+  assert.ok(calls.every(c=>c.method==="sendMessage" && /unavailable.*\n.*t\.me\/A36Global\/2973/.test(c.body.text)));
 });
 
 test("Ask Radar empty or unsupported arguments return usage locally",async t=>{
@@ -1250,7 +1250,7 @@ test("Ask Radar distinguishes fresh no-match from stale, failed or malformed res
   for(const [i,fail] of failures.entries()){
     env.NEWS_READER.fetch=fail;
     await send("/askradar acme",dm,i+2);
-    assert.match(calls.at(-1).body.text,/unavailable.*\n.*t\.me\/A36Labs/);
+    assert.match(calls.at(-1).body.text,/unavailable.*\n.*t\.me\/A36Global\/2973/);
   }
   assert.equal(calls.length,failures.length+1);
 });

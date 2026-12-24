@@ -5,6 +5,8 @@ const resources = {
   earn: ["A36 Earn", "https://earn.a36labs.com"],
   community: ["Telegram community", "https://t.me/A36Global"],
   channel: ["Official channel", "https://t.me/A36Labs"],
+  radar: ["Telegram Radar", "https://t.me/A36Global/2973"],
+  radarDiscord: ["Discord Radar", "https://discord.gg/QBcFM6vNZH"],
   signal: ["A36 Signal", "https://a36signal.substack.com"],
   x: ["X", "https://x.com/A36Labs"],
   linkedin: ["LinkedIn", "https://linkedin.com/company/a36labs"],
@@ -57,7 +59,7 @@ const answers = {
   partner: "For partnerships or sponsorships, email partnerships@a36labs.com.",
   signal: `Read or subscribe to A36 Signal, the A36 Labs newsletter: ${urls.signal}`,
   podcast: `Base Layer is the A36 Labs podcast featuring founders, builders and investors. Find it on YouTube: ${urls.youtube}`,
-  radar: `A36 Radar covers technology, AI, blockchain, crypto, venture capital, funding, investment and global industry news. Check the official channel for updates: ${urls.channel}`,
+  radar: `A36 Radar covers technology, AI, blockchain, crypto, venture capital, funding, investment and global industry news. Follow Radar on Telegram: ${urls.radar}\nOr on Discord: ${urls.radarDiscord}`,
   links,
   rules: "Be respectful. Avoid spam, unsolicited messages, fake opportunities and token promotions.",
   help: PUBLIC_COMMANDS.map(({command, description}) => `/${command} — ${description}`).join("\n"),
@@ -67,7 +69,7 @@ const keyboards = {
   start: home, about: home, links: home,
   events: keyboard(["events"], ["community", "signal"]),
   earn: keyboard(["earn"]), community: keyboard(["community", "channel"]),
-  radar: keyboard(["channel"]), signal: keyboard(["signal"]), podcast: keyboard(["youtube"]),
+  radar: keyboard(["radar", "radarDiscord"]), signal: keyboard(["signal"]), podcast: keyboard(["youtube"]),
 };
 
 export const A36_KNOWLEDGE = [

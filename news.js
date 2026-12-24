@@ -3,7 +3,7 @@ import { urls } from "./knowledge.js";
 const endpoint = "https://a36-news-reader/v1/news/recent";
 const searchEndpoint = "https://a36-news-reader/v1/news/search";
 const limit = 32768;
-const official = "A36 Radar · " + urls.channel;
+const official = "A36 Radar · " + urls.radar + "\nDiscord Radar · " + urls.radarDiscord;
 const unavailable = "Recent news is temporarily unavailable.\n" + official;
 const fields = ["id","changed_at","published","expires_at","headline","summary","category",
   "source","url","verification","independently_verified","update_kind","correction"];
