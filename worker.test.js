@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import worker, {MiloClaims} from "./worker.js";
 import {DatabaseSync} from "node:sqlite";
 
-function namespace(t) {
+function namespace(t, existingKeys = []) {
   const db = new DatabaseSync(":memory:");
   t.after(()=>db.close());
   const state = {storage:{
@@ -15,6 +15,11 @@ function namespace(t) {
       catch(error){db.exec("ROLLBACK");throw error;}
     }
   }};
+  if (existingKeys.length) {
+    new MiloClaims(state);
+    const insert = db.prepare("INSERT INTO holds VALUES (?, ?, 0, ?)");
+    for (const key of existingKeys) insert.run(key, crypto.randomUUID(), Date.now() + 86400000);
+  }
   // Recreate the object for every call. Only SQLite persists.
   return {idFromName:n=>n,get:()=>({fetch:(url,init)=>new MiloClaims(state).fetch(new Request(url,init))})};
 }
@@ -33,6 +38,10 @@ function fixture(t) {
       async get(key) { reads.push(key); return db.get(key) ?? null; },
       async put(key, value, options) { writes.push(options); db.set(key, value); },
       async delete(key) { deletes.push(key); db.delete(key); },
+      async list({ prefix, cursor }) {
+        const names = [...db.keys()].filter(key => key.startsWith(prefix) && (!cursor || key > cursor)).sort();
+        return { keys: names.slice(0, 1).map(name => ({ name })), list_complete: names.length <= 1, cursor: names[0] };
+      },
     },
   };
   for (const level of ["warn", "error", "log"]) {
@@ -164,15 +173,8 @@ test("curated greetings honor disabled flags, owner settings and missing coordin
   assert.equal(calls.length + writes.length, 0);
 });
 
-test("calendar deduplicates ambiguous sends across concurrent events, stale KV and owner sends", async t => {
-  const {env, db, tick, send} = greetingFixture(t);
-  const attempts = [];
-  globalThis.fetch.mock.mockImplementation(async (url, options) => {
-    const body = JSON.parse(options.body);
-    attempts.push({url, redirect: options.redirect, body});
-    if (body.chat_id === "-10") throw new Error("simulated lost Telegram reply");
-    return Response.json({ok: true, result: {}});
-  });
+test("calendar deduplicates successful sends across concurrent events, stale KV and owner sends", async t => {
+  const {env, db, tick, send, calls} = greetingFixture(t);
   await Promise.all([tick(), tick(), tick()]);
   const key = "greetings:sent:2026-11-08:diwali";
   assert.equal(db.get(key), "1");
@@ -180,16 +182,116 @@ test("calendar deduplicates ambiguous sends across concurrent events, stale KV a
   env.MILO_KV = { ...kv, get: name => name === key ? null : kv.get(name) };
   await tick();
   await send("/holidaytoday", dm);
-  const publications = attempts.filter(call => call.body.chat_id === "-10");
+  const publications = calls.filter(call => call.body.chat_id === "-10");
   assert.equal(publications.length, 1);
   assert.match(publications[0].body.text, /^Happy Diwali/);
-  assert.ok(attempts.every(call => call.redirect === "error" &&
-    call.url === "https://api.telegram.org/botstub/sendMessage"));
+  assert.match(calls.at(-1).body.text, /already reserved/);
 });
 
-test("unset greetings flag retains the existing scheduled observance", async t => {
+test("failed calendar send releases the reservation and marker so the owner can retry", async t => {
+  const {db, tick, send, calls, deletes} = greetingFixture(t, "2026-12-25T03:30:00Z");
+  globalThis.fetch.mock.mockImplementationOnce(async () => {
+    throw new Error("simulated lost Telegram reply");
+  });
+  await tick();
+  const key = "greetings:sent:2026-12-25:christmas";
+  assert.ok(deletes.includes(key));
+  assert.equal(db.has(key), false);
+  await send("/holidaytoday", dm);
+  assert.equal(db.get(key), "1");
+  assert.match(calls[0].body.text, /^Merry Christmas/);
+  assert.match(calls[1].body.text, /Sent today’s calendar greeting/);
+});
+
+test("calendar date rollover after reservation releases the day and event marker", async t => {
+  const {env, db, clock, send, calls} = greetingFixture(t, "2026-12-25T18:29:00Z");
+  const beforeMidnight = clock.now;
+  const put = env.MILO_KV.put;
+  const key = "greetings:sent:2026-12-25:christmas";
+  // Advance the clock after the event marker is written.
+  t.mock.method(env.MILO_KV, "put", async (...args) => {
+    await put(...args);
+    if (args[0] === key && clock.now === beforeMidnight) clock.now += 60000;
+  });
+  await send("/holidaytoday", dm);
+  assert.match(calls[0].body.text, /greeting date has passed/);
+  assert.equal(db.has(key), false);
+  env.MILO_KV.put.mock.restore();
+  clock.now = beforeMidnight;
+  await send("/holidaytoday", dm, 2);
+  assert.match(calls[1].body.text, /^Merry Christmas/);
+});
+
+test("cleargreeting requires the owner in private and validates the date", async t => {
+  const {send, calls, db, deletes} = greetingFixture(t);
+  const key = "greetings:sent:2026-11-08:diwali";
+  db.set(key, "1");
+  await send("/cleargreeting", { chat: { id: 9, type: "private" }, from: { id: 9 } });
+  assert.equal(calls.length, 0);
+  await send("/cleargreeting", admin, 2);
+  assert.match(calls.at(-1).body.text, /private chat/);
+  await send("/cleargreeting 2026-02-30", dm, 3);
+  assert.match(calls.at(-1).body.text, /valid date/);
+  assert.equal(db.get(key), "1");
+  assert.deepEqual(deletes, []);
+  await send("/adminhelp", dm, 4);
+  assert.match(calls.at(-1).body.text, /\/cleargreeting \[YYYY-MM-DD\]/);
+});
+
+test("cleargreeting resets the local day hold and all matching KV pages", async t => {
+  const {env, db, send, calls} = greetingFixture(t, "2026-12-24T18:31:00Z");
+  const day = "observance:sent:2026-12-25";
+  // Reproduce a stranded hold with no KV marker.
+  const claim = await env.MILO_CLAIMS.get().fetch("https://claims.internal/reserve", {
+    method: "POST", body: JSON.stringify({ key: day, attempt: crypto.randomUUID() }),
+  });
+  assert.equal(claim.status, 201);
+  await send("/holidaytoday", dm);
+  assert.match(calls.at(-1).body.text, /already reserved/);
+  await send("/cleargreeting", dm, 2);
+  assert.match(calls.at(-1).body.text, /2026-12-25.*1 claim hold\(s\) and 0 calendar KV marker/);
+  await send("/holidaytoday", dm, 3);
+  assert.match(calls.at(-2).body.text, /^Merry Christmas/);
+
+  const event = "greetings:sent:2026-12-25:christmas";
+  const second = "greetings:sent:2026-12-25:retired";
+  const other = "greetings:sent:2026-12-26:other";
+  db.set(day, "1");
+  db.set(second, "1");
+  db.set(other, "1");
+  await send("/cleargreeting 2026-12-25", dm, 4);
+  assert.match(calls.at(-1).body.text, /1 claim hold\(s\) and 2 calendar KV marker/);
+  assert.ok(!db.has(day) && !db.has(event) && !db.has(second));
+  assert.equal(db.get(other), "1");
+});
+
+test("greeting releases match their own attempt and owner reset clears date-specific event holds", async t => {
+  const date = "2026-12-25";
+  const nextDate = "2026-12-26";
+  const key = `observance:sent:${date}`;
+  const stub = namespace(t, [`greetings:sent:${date}:christmas`, `greetings:sent:${nextDate}:other`]).get();
+  const request = (path, body) => stub.fetch(`https://claims.internal/${path}`, {
+    method: "POST", body: JSON.stringify(body),
+  });
+  const attempt = crypto.randomUUID();
+  const otherAttempt = crypto.randomUUID();
+  assert.equal((await request("reserve", { key, attempt })).status, 201);
+  assert.equal((await request("reserve", { key, attempt: otherAttempt, release: true })).status, 201);
+  assert.equal((await request("reserve", { key, attempt: otherAttempt })).status, 409);
+  assert.deepEqual(await (await request("clear-greeting", { date })).json(), { cleared: 2 });
+  assert.deepEqual(await (await request("clear-greeting", { date: nextDate })).json(), { cleared: 1 });
+});
+
+test("legacy scheduled observance releases after failure and deduplicates after success", async t => {
   const {env, db, tick, calls} = greetingFixture(t, "2026-12-25T03:30:00Z");
   delete env.GREETINGS_ENABLED;
+  delete env.INTERACTIVE_AI_ENABLED;
+  globalThis.fetch.mock.mockImplementationOnce(async () => {
+    throw new Error("simulated lost Telegram reply");
+  });
+  await tick();
+  assert.equal(db.has("observance:sent:2026-12-25"), false);
+  await tick();
   await tick();
   assert.equal(calls.length, 1);
   assert.ok(db.has("observance:sent:2026-12-25"));

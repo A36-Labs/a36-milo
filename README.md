@@ -345,8 +345,21 @@ and can send outside the configured hour. A due greeting uses the existing
 `greetings:sent:<date>:<event-id>` in `MILO_KV` before sending. The marker
 retains no message or destination details and expires after four days.
 Allow two additional marker reads, one write, one claim call and at most one
-Telegram send per due invocation. An ambiguous result keeps the reservation.
-The owner should reconcile destination history before any manual recovery.
+Telegram send per due invocation.
+Successful sends keep the reservation. If a greeting send throws, Milo releases
+that attempt’s day hold. The curated path also deletes its event marker on a
+send failure or a skip after reservation. A transport failure can occur after
+Telegram accepts a message, so retrying can duplicate a greeting.
+
+The private owner command `/cleargreeting [YYYY-MM-DD]` clears the date’s
+observance hold, any event holds and their matching KV markers. Omit the date
+to use today in Milo’s configured timezone. Check destination history and
+wait for any in-flight greeting to finish before clearing a hold. The command
+only resets deduplication state. Existing hold and marker retention is 72 hours
+and four days, respectively. Failure cleanup costs one additional claim call
+and, for curated greetings, one KV delete. A manual reset adds one coordinator
+call, one KV list per page and one delete per event marker plus the observance
+marker. These operations count toward the Worker and KV free-tier quotas.
 
 ## Public commands
 
@@ -413,6 +426,7 @@ Use administrator commands privately except for /chatid in the intended group.
 /holidays
 /testholiday MM-DD
 /holidaytoday
+/cleargreeting [YYYY-MM-DD]
 /announce text
 /prompt text
 /clearcontext
@@ -742,7 +756,7 @@ until the next call. Keys contain only update IDs, task dates, window numbers
 or story hashes, plus revision, random attempt ID and expiry. Do not put
 message text, tokens, personal profiles or provider bodies in this store.
 A pre-send skip or a confirmed Telegram rejection can release matching
-story holds for a later window. Ambiguous sends and crashes retain holds.
+story holds for a later window. Ambiguous briefing sends and crashes retain holds.
 A lost grant can cost a publication. Inspect destination history before
 any owner-initiated retry. This does not provide exactly-once delivery,
 order distinct updates, or serialize KV edits made by different commands.

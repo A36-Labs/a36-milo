@@ -18,7 +18,7 @@
 import { A36_KNOWLEDGE, PUBLIC_COMMANDS, commandKey, knowledgeIntent, publicCommandReply, urls } from "./knowledge.js";
 import { incomingTopic, readTopics, relevant } from "./topics.js";
 import { askRadar, briefingWindow, publishBriefing, recentNews } from "./news.js";
-import { selectGreeting } from "./greetings.js";
+import { isCalendarDate, selectGreeting } from "./greetings.js";
 
 const CFG = Object.freeze({
   MODEL: "gemini-3.5-flash-lite",
@@ -61,6 +61,7 @@ const ADMIN_COMMANDS = new Set([
   "holidays",
   "testholiday",
   "holidaytoday",
+  "cleargreeting",
   "announce",
   "prompt",
   "clearcontext",
@@ -3431,6 +3432,9 @@ async function handleAdminCommand({
       return result.message;
     }
 
+    case "cleargreeting":
+      return clearGreeting(env, command.args.trim());
+
     case "announce":
 
     case "prompt": {
@@ -3556,6 +3560,8 @@ async function handleAdminCommand({
         "/testholiday MM-DD",
 
         "/holidaytoday",
+
+        "/cleargreeting [YYYY-MM-DD]",
 
         "/announce text",
 
@@ -3757,6 +3763,31 @@ function greetingDate(local) {
   return `${local.year}-${pad(local.month)}-${pad(local.day)}`;
 }
 
+async function clearGreeting(env, requestedDate) {
+  const date = requestedDate || greetingDate(await localDateParts(env));
+  if (!isCalendarDate(date)) return "Use /cleargreeting [YYYY-MM-DD] with a valid date.";
+  if (!env.MILO_KV || !env.MILO_CLAIMS) return "Greeting storage is unavailable.";
+
+  // Remove markers before opening the day hold for another attempt.
+  const prefix = `greetings:sent:${date}:`;
+  let cursor;
+  let eventMarkers = 0;
+  do {
+    const page = await env.MILO_KV.list({ prefix, cursor });
+    for (const { name } of page.keys) {
+      await kvDelete(env, name);
+      eventMarkers++;
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  await kvDelete(env, `observance:sent:${date}`);
+
+  const response = await claimsRequest(env, "clear-greeting", { date });
+  if (!response.ok) throw new Error("Greeting reservation reset failed");
+  const { cleared } = await response.json();
+  return `Reset greeting state for ${date}. Cleared ${cleared} claim hold(s) and ${eventMarkers} calendar KV marker(s). Reset the observance KV marker.`;
+}
+
 async function sendCalendarGreeting(env, force, scheduledTime) {
   const skip = message => ({ sent: false, message });
   if (!dispatchEnabled(env.WEBHOOK_ENABLED) ||
@@ -3786,16 +3817,28 @@ async function sendCalendarGreeting(env, force, scheduledTime) {
   const chatId = await getCommunityChatId(env);
   if (!chatId) return skip("Community chat is not linked.");
 
-  // Share the day fence with scheduled legacy observances. The event marker
-  // records the selected greeting before sending, even if delivery is uncertain.
+  // Share the day fence with scheduled legacy observances.
   const dayKey = `observance:sent:${date}`;
   const eventKey = `greetings:sent:${date}:${item.id}`;
+  const attempt = crypto.randomUUID();
   if (await kvGet(env, dayKey) || await kvGet(env, eventKey) ||
-      !await reserveEffect(env, dayKey)) return skip("Today’s greeting is already reserved.");
-  await kvPut(env, eventKey, "1", { expirationTtl: 4 * 86400 });
-  if (greetingDate(await localDateParts(env)) !== date) return skip("The greeting date has passed.");
-  await sendText(env, chatId, item.text, { disablePreview: true });
-  return { sent: true, message: "Sent today’s calendar greeting." };
+      !await reserveEffect(env, dayKey, attempt)) return skip("Today’s greeting is already reserved.");
+  let sent = false;
+  try {
+    await kvPut(env, eventKey, "1", { expirationTtl: 4 * 86400 });
+    if (greetingDate(await localDateParts(env)) !== date) return skip("The greeting date has passed.");
+    await sendText(env, chatId, item.text, { disablePreview: true });
+    sent = true;
+    return { sent: true, message: "Sent today’s calendar greeting." };
+  } finally {
+    if (!sent) {
+      try {
+        await kvDelete(env, eventKey);
+      } finally {
+        await reserveEffect(env, dayKey, attempt, [], true);
+      }
+    }
+  }
 }
 
 async function sendHolidayGreeting(env, force, scheduledTime) {
@@ -3889,25 +3932,15 @@ async function sendHolidayGreeting(env, force, scheduledTime) {
     };
   }
 
-  if (!force && !await reserveEffect(env, sentKey)) return {sent:false, message:"Already reserved."};
-  await sendText(
-    env,
-    chatId,
-    items
-      .map(
-        (
-          item
-        ) =>
-          `${item.greeting}\n\n${item.why}`
-      )
-      .join(
-        "\n\n"
-      ),
-    {
-      disablePreview:
-        true,
-    }
-  );
+  const text = items.map(item => `${item.greeting}\n\n${item.why}`).join("\n\n");
+  const attempt = force ? null : crypto.randomUUID();
+  if (attempt && !await reserveEffect(env, sentKey, attempt)) return {sent:false, message:"Already reserved."};
+  try {
+    await sendText(env, chatId, text, { disablePreview: true });
+  } catch (error) {
+    if (attempt) await reserveEffect(env, sentKey, attempt, [], true);
+    throw error;
+  }
 
   await kvPut(
     env,
@@ -5600,11 +5633,21 @@ export class MiloClaims {
 
   async fetch(request) {
     if (request.method !== "POST") return new Response(null, {status:405});
+    if (new URL(request.url).pathname === "/clear-greeting") {
+      const { date } = await request.json();
+      if (!isCalendarDate(date)) return new Response(null, { status: 400 });
+      const cleared = [...this.sql.exec(
+        "DELETE FROM holds WHERE key = ? OR key GLOB ? RETURNING key",
+        `observance:sent:${date}`, `greetings:sent:${date}:*`
+      )].length;
+      return Response.json({ cleared });
+    }
     const {key, attempt, items = [], release = false} = await request.json();
     if (typeof key !== "string" || !/^(telegram:update:\d{1,16}|daily_prompt:\d{4}-\d\d-\d\d|observance:sent:\d{4}-\d\d-\d\d|news:briefing:v1:\d{1,12})$/.test(key) ||
         typeof attempt !== "string" || !/^[a-f0-9-]{36}$/.test(attempt) ||
         !Array.isArray(items) || items.length > 3 || typeof release !== "boolean" ||
-        (key.startsWith("news:") !== (items.length > 0)) || (release && !items.length) ||
+        (key.startsWith("news:") !== (items.length > 0)) ||
+        (release && !items.length && !key.startsWith("observance:sent:")) ||
         !items.every(i => Array.isArray(i) && i.length === 2 && typeof i[0] === "string" &&
           /^[a-f0-9]{64}$/.test(i[0]) && Number.isSafeInteger(i[1]) && i[1] >= 0)) {
       return new Response(null, {status:400});
@@ -5614,6 +5657,10 @@ export class MiloClaims {
       const query = (statement,...args) => this.sql.exec(statement,...args);
       query("DELETE FROM holds WHERE key IN (SELECT key FROM holds WHERE expires <= ? LIMIT 16)",now);
       if (release) {
+        if (key.startsWith("observance:sent:")) {
+          query("DELETE FROM holds WHERE key=? AND attempt=?", key, attempt);
+          return true;
+        }
         // Keep the window closed. Release only this attempt's stories on
         // explicit rejection or a pre-send skip. Never release on ambiguity.
         for (const [id] of items) query("DELETE FROM holds WHERE key=? AND attempt=?", "story:"+id, attempt);
@@ -5632,13 +5679,17 @@ export class MiloClaims {
   }
 }
 
-async function reserveEffect(env,key,attempt=crypto.randomUUID(),items=[],release=false) {
+function claimsRequest(env, action, body) {
   const ns = env.MILO_CLAIMS;
   if (!ns) throw new Error("Coordination unavailable");
   const stub = ns.get(ns.idFromName("milo-v1"));
-  const response = await stub.fetch("https://claims.internal/reserve", {
-    method:"POST",body:JSON.stringify({key,attempt,items,release})
+  return stub.fetch(`https://claims.internal/${action}`, {
+    method: "POST", body: JSON.stringify(body)
   });
+}
+
+async function reserveEffect(env,key,attempt=crypto.randomUUID(),items=[],release=false) {
+  const response = await claimsRequest(env, "reserve", {key,attempt,items,release});
   if (response.status === 409) return false;
   if (response.status !== 201) throw new Error("Coordination unavailable");
   return true;
