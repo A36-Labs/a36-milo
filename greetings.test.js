@@ -71,3 +71,10 @@ test("reviewable entries have valid dates and three short plain-text lines", () 
       entry.id);
   }
 });
+
+test("calendar greeting copy has no em or en dashes", () => {
+  for (const entry of calendarEntries) {
+    if (!entry.lines) continue;
+    assert.doesNotMatch(entry.lines.join("\n"), /[\u2013\u2014]/u, entry.id);
+  }
+});

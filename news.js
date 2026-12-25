@@ -4,7 +4,7 @@ const endpoint = "https://a36-news-reader/v1/news/recent";
 const searchEndpoint = "https://a36-news-reader/v1/news/search";
 const limit = 32768;
 const official = "A36 Radar · " + urls.radar + "\nDiscord Radar · " + urls.radarDiscord;
-const unavailable = "Recent news is temporarily unavailable.\n" + official;
+const unavailable = "Recent stories are unavailable right now\n" + official;
 const fields = ["id","changed_at","published","expires_at","headline","summary","category",
   "source","url","verification","independently_verified","update_kind","correction"];
 const categories = new Set([
@@ -146,9 +146,9 @@ function render({generated_at, stories}, budget, mode = "recent") {
   const stamp = new Date(generated_at*1000).toISOString().replace("T"," ").replace(".000Z"," UTC");
   const header = (briefing ? "A36 Radar · Selected news · Synced " : "A36 Radar · Synced ") + stamp;
   if (!stories.length && mode === "search") {
-    return {text:header + "\nNo matching recent stories were found in Radar’s available coverage.\n" + official, included:[]};
+    return {text:header + "\nNothing in Radar’s recent coverage matches those keywords\n" + official, included:[]};
   }
-  if (!stories.length) return {text:header + "\nNo recent stories are available.\n" + official, included:[]};
+  if (!stories.length) return {text:header + "\nNo recent stories in Radar yet\n" + official, included:[]};
   const blocks = stories.map(block);
   // Prefer a complete prefix. Briefings can skip an unrenderable leading item.
   for (let start = 0; start < (briefing ? stories.length : 1); start++) {
@@ -156,12 +156,12 @@ function render({generated_at, stories}, budget, mode = "recent") {
       const parts = [header,...blocks.slice(start,end)];
       const count = end - start;
       if (count < stories.length) parts.push("Showing " + count + " of " + stories.length +
-        " results due to message length.\n" + official);
+        " stories to fit the message limit\n" + official);
       const text = parts.join("\n\n");
       if (text.length <= budget) return {text, included:stories.slice(start,end)};
     }
   }
-  return {text:header + "\nThe latest story exceeds the message limit.\n" + official, included:[]};
+  return {text:header + "\nThe latest story is too long for one message\n" + official, included:[]};
 }
 
 async function read(binding, signal, terms) {
@@ -227,7 +227,7 @@ export async function recentNews(binding, budget) {
 }
 
 export async function askRadar(binding, args, budget) {
-  const usage = "Use /askradar with 1–3 keywords, for example /askradar AI funding. Start each word with a letter and use up to 32 letters or digits.";
+  const usage = "Use /askradar with 1 to 3 keywords\nTry /askradar AI funding\nStart each word with a letter and use up to 32 letters or digits";
   if (!args || args.length > 200 || /[\p{C}]/u.test(args)) return usage;
   const terms = fold(args.normalize("NFC")).split(/ +/);
   if (terms.length > 3 || new Set(terms).size !== terms.length ||

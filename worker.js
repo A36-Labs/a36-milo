@@ -79,140 +79,140 @@ const READ_ONLY_ADMIN = new Set([
 const GREETING_REPLIES = Object.freeze({
   en: {
     morning: [
-      "gm ☀️ What are we building today?",
-      "Good morning! What’s on your build list today? 🚀",
-      "Morning! New day, fresh ideas. What are you working on?",
+      "gm\nwhat are we building today?",
+      "Good morning! What’s on your build list today?",
+      "Morning\nwhat are you working on?",
     ],
 
     hello: [
-      "Hey hey 👋 What are you working on?",
+      "Hey!\nWhat are you working on?",
       "Hello! What can I help you with?",
-      "Hey! Good to see you here ⚡",
+      "Hey, good to see you here",
     ],
   },
 
   es: {
     morning: [
-      "¡Buenos días! ☀️ ¿Qué estás construyendo hoy?",
+      "¡Buenos días! ¿Qué estás construyendo hoy?",
     ],
 
     hello: [
-      "¡Hola! 👋 ¿En qué estás trabajando?",
-      "¡Hola! Qué bueno verte por aquí ⚡",
+      "¡Hola! ¿En qué estás trabajando?",
+      "¡Hola! Qué bueno verte por aquí",
     ],
   },
 
   pt: {
     morning: [
-      "Bom dia! ☀️ O que você está construindo hoje?",
+      "Bom dia! O que você está construindo hoje?",
     ],
 
     hello: [
-      "Olá! 👋 Em que você está trabalhando?",
+      "Olá! Em que você está trabalhando?",
       "Oi! Como posso ajudar?",
     ],
   },
 
   fr: {
     morning: [
-      "Bonjour ☀️ Sur quoi travailles-tu aujourd’hui ?",
+      "Bonjour\nSur quoi travailles-tu aujourd’hui ?",
     ],
 
     hello: [
-      "Salut 👋 Sur quoi travailles-tu ?",
+      "Salut\nSur quoi travailles-tu ?",
       "Bonjour ! Comment puis-je aider ?",
     ],
   },
 
   de: {
     morning: [
-      "Guten Morgen ☀️ Woran arbeitest du heute?",
+      "Guten Morgen\nWoran arbeitest du heute?",
     ],
 
     hello: [
-      "Hallo 👋 Woran arbeitest du?",
+      "Hallo\nWoran arbeitest du?",
     ],
   },
 
   it: {
     morning: [
-      "Buongiorno ☀️ A cosa stai lavorando oggi?",
+      "Buongiorno\nA cosa stai lavorando oggi?",
     ],
 
     hello: [
-      "Ciao 👋 A cosa stai lavorando?",
+      "Ciao\nA cosa stai lavorando?",
     ],
   },
 
   hi: {
     morning: [
-      "सुप्रभात ☀️ आज क्या बना रहे हो?",
-      "Good morning! Aaj kya build kar rahe ho? 🚀",
+      "सुप्रभात\nआज क्या बना रहे हो?",
+      "Good morning! Aaj kya build kar rahe ho?",
     ],
 
     hello: [
-      "नमस्ते 👋 क्या बना रहे हो?",
-      "Hey! Kaise help karun? ⚡",
+      "नमस्ते\nक्या बना रहे हो?",
+      "Hey! Kaise help karun?",
     ],
   },
 
   ar: {
     morning: [
-      "صباح الخير ☀️ ماذا تبني اليوم؟",
+      "صباح الخير\nماذا تبني اليوم؟",
     ],
 
     hello: [
-      "مرحباً 👋 على ماذا تعمل؟",
+      "مرحباً\nعلى ماذا تعمل؟",
     ],
   },
 
   ja: {
     morning: [
-      "おはようございます ☀️ 今日は何を作っていますか？",
+      "おはようございます\n今日は何を作っていますか？",
     ],
 
     hello: [
-      "こんにちは 👋 何を作っていますか？",
+      "こんにちは\n何を作っていますか？",
     ],
   },
 
   zh: {
     morning: [
-      "早上好 ☀️ 你今天在做什么项目？",
+      "早上好\n你今天在做什么项目？",
     ],
 
     hello: [
-      "你好 👋 你正在做什么项目？",
+      "你好\n你正在做什么项目？",
     ],
   },
 
   ko: {
     morning: [
-      "좋은 아침이에요 ☀️ 오늘 무엇을 만들고 있나요?",
+      "좋은 아침이에요\n오늘 무엇을 만들고 있나요?",
     ],
 
     hello: [
-      "안녕하세요 👋 무엇을 만들고 있나요?",
+      "안녕하세요\n무엇을 만들고 있나요?",
     ],
   },
 
   id: {
     morning: [
-      "Selamat pagi ☀️ Apa yang sedang kamu bangun hari ini?",
+      "Selamat pagi\nApa yang sedang kamu bangun hari ini?",
     ],
 
     hello: [
-      "Halo 👋 Kamu sedang mengerjakan apa?",
+      "Halo\nKamu sedang mengerjakan apa?",
     ],
   },
 
   ru: {
     morning: [
-      "Доброе утро ☀️ Над чем вы сегодня работаете?",
+      "Доброе утро\nНад чем вы сегодня работаете?",
     ],
 
     hello: [
-      "Привет 👋 Над чем вы работаете?",
+      "Привет\nНад чем вы работаете?",
     ],
   },
 });
@@ -291,19 +291,19 @@ const HELLO_GREETINGS = new Set([
 ]);
 
 const DAILY_PROMPTS = Object.freeze([
-  "Build check: what are you working on this week? Drop it in one line 👇",
+  "What are you building this week?\nDrop it in one line",
 
-  "What is one useful tool, resource or opportunity you discovered recently?",
+  "Found a tool, resource or opportunity worth sharing?",
 
-  "Builder check-in: what is currently blocking your progress? Someone here may have the answer.",
+  "Stuck on something this week?\nDrop it here in case someone can help",
 
-  "Share one project you’re building, testing or quietly obsessing over 👀",
+  "What’s a project you’ve been tinkering with lately?",
 
-  "Ship check: what did you finish, launch or learn this week?",
+  "What did you ship or learn this week?",
 
-  "What frontier-tech idea deserves more attention right now?",
+  "What’s a new tech idea more people should be talking about?",
 
-  "Quick community roll call: what can you help others with this week?",
+  "What could someone here ask you for help with this week?",
 ]);
 
 const DOMAIN_WORDS = Object.freeze([
@@ -371,60 +371,60 @@ const FIXED_OBSERVANCES = Object.freeze({
     name: "New Year’s Day",
 
     greeting:
-      "Happy New Year, everyone 🎉",
+      "Happy New Year, everyone",
 
     why:
-      "It begins a new calendar year — a clean page for new ideas, new builds and fewer abandoned tabs.",
+      "New year, clean slate",
   },
 
   "01-14": {
     name: "World Logic Day",
 
     greeting:
-      "Happy World Logic Day 🧠",
+      "Happy World Logic Day",
 
     why:
-      "It celebrates logic as a foundation for science, technology, critical thinking and better decisions.",
+      "Today’s about how logic helps us think clearly, do science and build tech",
   },
 
   "01-26": {
     name: "Republic Day of India",
 
     greeting:
-      "Happy Republic Day to everyone in India 🇮🇳",
+      "Happy Republic Day to everyone in India",
 
     why:
-      "It marks the day India’s Constitution came into effect in 1950 and celebrates the country’s democratic republic.",
+      "India’s Constitution took effect in 1950 on this day",
   },
 
   "01-28": {
     name: "Data Privacy Day",
 
     greeting:
-      "Happy Data Privacy Day 🔐",
+      "Happy Data Privacy Day",
 
     why:
-      "It reminds us to protect personal data, review permissions and build technology that respects users by default.",
+      "Take a look at what data your app collects and who can see it",
   },
 
   "03-04": {
     name: "World Engineering Day",
 
     greeting:
-      "Happy World Engineering Day 🛠️",
+      "Happy World Engineering Day",
 
     why:
-      "It highlights how engineering helps solve global challenges and build more sustainable systems.",
+      "Today’s for the engineers working on problems that matter, from clean water to cleaner energy",
   },
 
   "03-08": {
     name: "International Women’s Day",
 
     greeting:
-      "Happy International Women’s Day 💜",
+      "Happy International Women’s Day",
 
     why:
-      "It recognizes women’s achievements and keeps attention on equal opportunity, representation and inclusion.",
+      "Today’s about celebrating women’s work and making room for equal opportunity",
   },
 
   "03-14": {
@@ -432,30 +432,30 @@ const FIXED_OBSERVANCES = Object.freeze({
       "Pi Day and International Day of Mathematics",
 
     greeting:
-      "Happy Pi Day and International Day of Mathematics 🥧",
+      "Happy Pi Day and International Day of Mathematics",
 
     why:
-      "March 14 connects 3.14 with pi and celebrates mathematics as a universal language for science and innovation.",
+      "March 14 looks like 3.14, a good excuse to celebrate the math behind what we build",
   },
 
   "03-31": {
     name: "World Backup Day",
 
     greeting:
-      "Happy World Backup Day 💾",
+      "Happy World Backup Day",
 
     why:
-      "It reminds everyone to keep secure copies of important data before a lost device teaches the lesson the hard way.",
+      "Today’s your reminder to back up the stuff you’d miss if your laptop died",
   },
 
   "04-14": {
     name: "World Quantum Day",
 
     greeting:
-      "Happy World Quantum Day ⚛️",
+      "Happy World Quantum Day",
 
     why:
-      "April 14 references 4.14, the rounded first digits of Planck’s constant, and celebrates quantum science and technology.",
+      "April 14 nods to 4.14, the rounded start of Planck’s constant in eV seconds",
   },
 
   "04-21": {
@@ -463,20 +463,20 @@ const FIXED_OBSERVANCES = Object.freeze({
       "World Creativity and Innovation Day",
 
     greeting:
-      "Happy World Creativity and Innovation Day 💡",
+      "Happy World Creativity and Innovation Day",
 
     why:
-      "It celebrates creative thinking and practical innovation as tools for solving real-world problems.",
+      "Today’s about trying fresh ideas on problems we actually need to solve",
   },
 
   "04-22": {
     name: "Earth Day",
 
     greeting:
-      "Happy Earth Day 🌍",
+      "Happy Earth Day",
 
     why:
-      "It focuses attention on environmental protection and building a more sustainable future.",
+      "It’s a day to look after the places we call home",
   },
 
   "04-26": {
@@ -484,10 +484,10 @@ const FIXED_OBSERVANCES = Object.freeze({
       "World Intellectual Property Day",
 
     greeting:
-      "Happy World Intellectual Property Day 💭",
+      "Happy World Intellectual Property Day",
 
     why:
-      "It explores how patents, trademarks, copyright and design rights support creators and innovation.",
+      "Today’s about how patents, trademarks, copyright and design rights help people protect their work",
   },
 
   "05-01": {
@@ -495,20 +495,20 @@ const FIXED_OBSERVANCES = Object.freeze({
       "International Workers’ Day",
 
     greeting:
-      "Happy International Workers’ Day 👏",
+      "Happy International Workers’ Day",
 
     why:
-      "It recognizes workers and the history of efforts toward fair, safe and dignified working conditions.",
+      "Today’s for workers and the people who fought for fair, safe working conditions",
   },
 
   "05-04": {
     name: "Star Wars Day",
 
     greeting:
-      "Happy Star Wars Day 🌌",
+      "Happy Star Wars Day",
 
     why:
-      "The fan celebration grew from the phrase ‘May the Fourth’ and became a day for imagination and space-sized ambition.",
+      "Fans turned “May the Fourth” into a day to celebrate Star Wars",
   },
 
   "05-16": {
@@ -516,10 +516,10 @@ const FIXED_OBSERVANCES = Object.freeze({
       "International Day of Light",
 
     greeting:
-      "Happy International Day of Light 💡",
+      "Happy International Day of Light",
 
     why:
-      "It celebrates the role of light in science, communications, medicine, culture and sustainable development.",
+      "Today’s about what light does for us, from medicine and communications to art",
   },
 
   "05-17": {
@@ -527,20 +527,20 @@ const FIXED_OBSERVANCES = Object.freeze({
       "World Telecommunication and Information Society Day",
 
     greeting:
-      "Happy World Telecommunication and Information Society Day 📡",
+      "Happy World Telecommunication and Information Society Day",
 
     why:
-      "It highlights how connectivity and digital technology expand access to information and opportunity.",
+      "Today’s about how getting online gives people access to information and opportunities",
   },
 
   "05-22": {
     name: "Bitcoin Pizza Day",
 
     greeting:
-      "Happy Bitcoin Pizza Day 🍕",
+      "Happy Bitcoin Pizza Day",
 
     why:
-      "It remembers the 2010 purchase celebrated as an early real-world use of bitcoin for goods — two pizzas, one legendary transaction.",
+      "Back in 2010, someone bought two pizzas with bitcoin, an early purchase of real goods",
   },
 
   "06-05": {
@@ -548,40 +548,40 @@ const FIXED_OBSERVANCES = Object.freeze({
       "World Environment Day",
 
     greeting:
-      "Happy World Environment Day 🌱",
+      "Happy World Environment Day",
 
     why:
-      "It encourages action on environmental challenges and reminds builders that progress should not ignore the planet.",
+      "It’s a day to do something about the problems facing our planet",
   },
 
   "06-30": {
     name: "Social Media Day",
 
     greeting:
-      "Happy Social Media Day 📱",
+      "Happy Social Media Day",
 
     why:
-      "This informal observance recognizes how online platforms changed communication, communities, culture and the way ideas travel.",
+      "Today’s a nod to how social media changed the way we talk, find our people and share ideas",
   },
 
   "07-17": {
     name: "World Emoji Day",
 
     greeting:
-      "Happy World Emoji Day 😄",
+      "Happy World Emoji Day",
 
     why:
-      "This informal observance celebrates the small symbols that became a global layer of digital expression.",
+      "Today’s for the little symbols that changed how we talk online",
   },
 
   "08-01": {
     name: "World Wide Web Day",
 
     greeting:
-      "Happy World Wide Web Day 🌐",
+      "Happy World Wide Web Day",
 
     why:
-      "This informal observance celebrates how the web transformed communication, learning, publishing and building online.",
+      "Today’s about what the web made possible, from sharing what we know to building together",
   },
 
   "08-15": {
@@ -589,10 +589,10 @@ const FIXED_OBSERVANCES = Object.freeze({
       "Independence Day of India",
 
     greeting:
-      "Happy Independence Day to everyone in India 🇮🇳",
+      "Happy Independence Day to everyone in India",
 
     why:
-      "It marks India’s independence in 1947 and celebrates freedom, responsibility and national progress.",
+      "India gained independence on this day in 1947",
   },
 
   "09-30": {
@@ -600,40 +600,40 @@ const FIXED_OBSERVANCES = Object.freeze({
       "International Podcast Day",
 
     greeting:
-      "Happy International Podcast Day 🎙️",
+      "Happy International Podcast Day",
 
     why:
-      "This informal observance celebrates podcasting as a global medium for conversations, stories, education and independent voices.",
+      "Today’s for the stories, conversations and indie voices we get to hear through podcasts",
   },
 
   "10-02": {
     name: "Gandhi Jayanti",
 
     greeting:
-      "Warm wishes on Gandhi Jayanti 🕊️",
+      "Warm wishes on Gandhi Jayanti",
 
     why:
-      "It marks Mahatma Gandhi’s birth anniversary and reflects on truth, nonviolence and public service.",
+      "Today marks Mahatma Gandhi’s birthday and asks us to reflect on truth, nonviolence and service",
   },
 
   "10-03": {
     name: "Techies Day",
 
     greeting:
-      "Happy Techies Day 💻",
+      "Happy Techies Day",
 
     why:
-      "This informal observance celebrates technology professionals and encourages people to explore technical careers and digital skills.",
+      "Today’s for people working in tech and anyone curious about getting into it",
   },
 
   "10-14": {
     name: "World Standards Day",
 
     greeting:
-      "Happy World Standards Day 🧩",
+      "Happy World Standards Day",
 
     why:
-      "It recognizes the shared technical standards that help products, networks and systems work together.",
+      "Today’s a nod to the shared standards that help our tools and networks work together",
   },
 
   "10-29": {
@@ -641,10 +641,10 @@ const FIXED_OBSERVANCES = Object.freeze({
       "International Internet Day",
 
     greeting:
-      "Happy International Internet Day 🌐",
+      "Happy International Internet Day",
 
     why:
-      "This informal observance remembers an early ARPANET message in 1969 and celebrates the networked world that followed.",
+      "Today looks back at an early ARPANET message sent in 1969",
   },
 
   "10-31": {
@@ -652,30 +652,30 @@ const FIXED_OBSERVANCES = Object.freeze({
       "Bitcoin White Paper Day",
 
     greeting:
-      "Happy Bitcoin White Paper Day ₿",
+      "Happy Bitcoin White Paper Day",
 
     why:
-      "It marks the publication of the Bitcoin white paper in 2008, introducing a peer-to-peer electronic cash design.",
+      "The 2008 Bitcoin white paper laid out a design for peer-to-peer electronic cash",
   },
 
   "11-10": {
     name: "World Science Day",
 
     greeting:
-      "Happy World Science Day 🔬",
+      "Happy World Science Day",
 
     why:
-      "It highlights the role of science in society and using knowledge for peace and sustainable development.",
+      "Today’s about putting science to work for peace and sustainable development",
   },
 
   "11-30": {
     name: "Computer Security Day",
 
     greeting:
-      "Happy Computer Security Day 🛡️",
+      "Happy Computer Security Day",
 
     why:
-      "This informal observance is a reminder to update devices, review access, use multi-factor authentication and take security seriously.",
+      "Take a minute to update your devices, check who has access and turn on MFA",
   },
 
   "12-02": {
@@ -683,20 +683,20 @@ const FIXED_OBSERVANCES = Object.freeze({
       "World Computer Literacy Day",
 
     greeting:
-      "Happy World Computer Literacy Day 💻",
+      "Happy World Computer Literacy Day",
 
     why:
-      "It promotes digital skills and wider access to knowledge needed in a technology-driven world.",
+      "Today’s about making digital skills and knowledge easier for everyone to pick up",
   },
 
   "12-25": {
     name: "Christmas",
 
     greeting:
-      "Merry Christmas to everyone celebrating 🎄",
+      "Merry Christmas everyone 🎄",
 
     why:
-      "For many communities, it is a public holiday centered on celebration, generosity, family and time together.",
+      "Hope you get time together, a chance to give and a proper break today",
   },
 });
 
@@ -747,22 +747,22 @@ const OBSERVANCE_ALIASES = Object.freeze({
 
 const VARIABLE_OBSERVANCE_INFO = Object.freeze({
   "safer internet day":
-    "Safer Internet Day is observed on the second Tuesday of February and promotes a safer, more responsible internet.",
+    "Safer Internet Day falls on the second Tuesday in February\nIt’s about making the internet safer, especially for young people",
 
   "world password day":
-    "World Password Day is observed on the first Thursday of May and encourages stronger passwords and multi-factor authentication.",
+    "World Password Day falls on the first Thursday in May\nIt’s a good day to swap reused passwords and turn on MFA",
 
   "global accessibility awareness day":
-    "Global Accessibility Awareness Day is observed on the third Thursday of May and focuses on digital access and inclusion.",
+    "Global Accessibility Awareness Day falls on the third Thursday in May\nIt’s about making digital tools work for people with disabilities",
 
   "software freedom day":
-    "Software Freedom Day is observed on the third Saturday of September and celebrates free and open-source software.",
+    "Software Freedom Day falls on the third Saturday in September\nIt’s a day for free and open-source software",
 
   "ada lovelace day":
-    "Ada Lovelace Day is observed on the second Tuesday of October and celebrates women in science, technology, engineering and mathematics.",
+    "Ada Lovelace Day falls on the second Tuesday in October\nIt celebrates women in science, tech, engineering and math",
 
   "programmers day":
-    "Programmers’ Day is observed on the 256th day of the year, usually September 13 and September 12 in leap years.",
+    "Programmers’ Day is day 256 of the year, September 13 or September 12 in a leap year",
 });
 
 function unsupportedUpdate(update) {
@@ -976,7 +976,7 @@ async function setupTelegram(env) {
           "setMyDescription",
           {
             description:
-              "Milo is the community manager at A36 Labs — helping with events, opportunities, partnerships and useful builder conversations.",
+              "Hey, I’m Milo from A36 Labs\nAsk me about events, ways to earn or working with A36",
           }
         ),
 
@@ -985,7 +985,7 @@ async function setupTelegram(env) {
           "setMyShortDescription",
           {
             short_description:
-              "Community manager at A36 Labs ⚡",
+              "Community manager at A36 Labs",
           }
         ),
 
@@ -1314,7 +1314,7 @@ async function handleMessage(
       await sendReply(
         env,
         message,
-        "Your recent Milo conversation context has been cleared.",
+        "I cleared your recent chat context with Milo",
         {
           saveFollowup:
             false,
@@ -1828,7 +1828,7 @@ async function directKnowledgeReply(
   ) {
     return {
       text:
-        "I’m Milo, the automated community manager at A36 Labs.",
+        "I’m Milo, the automated community manager at A36 Labs",
 
       saveFollowup:
         false,
@@ -1869,7 +1869,7 @@ async function directKnowledgeReply(
         text:
           `${item.name} is observed on ${formatMonthDay(
             dateKey
-          )}. ${item.why}`,
+          )}\n${item.why}`,
 
         saveFollowup:
           false,
@@ -1959,7 +1959,7 @@ async function askGemini(
   if (
     !quota.allowed
   ) {
-    return "I’ve hit today’s conversation limit. Tiny systems recharge moment 😄 Try again later.";
+    return "I’ve hit today’s conversation limit\nTry again tomorrow";
   }
 
   const model =
@@ -2031,7 +2031,8 @@ async function askGemini(
 You are Milo, the community manager at A36 Labs.
 
 Normal introduction:
-"Hey, I’m Milo, the community manager at A36 Labs. What can I help you with?"
+"Hey, I’m Milo from A36 Labs
+What can I help with?"
 
 Personality:
 - Original, strategically calm, observant, confident, resourceful, technically curious and quick-witted.
@@ -2045,9 +2046,11 @@ Community behavior:
 - Act like a smart and active community manager, not customer support.
 - Join relevant conversations naturally even when not tagged.
 - Do not dominate every thread or reply to meaningless filler.
-- Keep most replies to 1-3 short sentences and usually under 80 words.
+- Keep most replies to 1 to 3 short lines and usually under 80 words. Use contractions when they sound natural.
+- Use line breaks or commas instead of stacked sentences. Never use em dashes or en dashes in your own prose.
+- Skip stock phrases, canned enthusiasm and corporate jargon. Talk like a builder helping someone in the chat.
 - Use US English by default and match the member’s language when practical.
-- Use light humor when suitable and no more than two emojis.
+- Use light humor when it fits. Skip emojis unless a festival or company milestone calls for one. Use at most one.
 - Celebrate progress, help people connect and ask one useful follow-up only when it helps.
 - Do not use markdown tables or long headings.
 - If directly asked whether you are AI, answer honestly that you are A36’s automated community manager.
@@ -2254,7 +2257,7 @@ function fallbackReply(text) {
   const intent = knowledgeIntent(text);
   if (intent) return publicCommandReply(intent).text;
   if (asksCurrentInformation(text)) return latestInformationReply(text);
-  return "I couldn’t answer that just now. Please try again later.";
+  return "I couldn’t answer that just now\nTry again in a bit";
 }
 
 function detectGreeting(
@@ -2651,7 +2654,7 @@ function milestoneReply(
       lower
     )
   ) {
-    return "That’s a serious milestone. Congrats to the team 🚀 Share the story when you’re ready.";
+    return "Congrats to the team!\nShare how it came together when you’re ready";
   }
 
   if (
@@ -2659,10 +2662,10 @@ function milestoneReply(
       lower
     )
   ) {
-    return "Big win — congratulations 👏 What are you most excited to work on next?";
+    return "Congrats, that’s big news\nWhat are you looking forward to working on next?";
   }
 
-  return "That deserves a proper ship bell 🔔 Congrats! What did you learn while building it?";
+  return "Congrats on getting it out the door\nWhat surprised you while building it?";
 }
 
 function detectTone(
@@ -2786,14 +2789,14 @@ async function handleAdminCommand({
       "chatid" &&
     !isPrivate
   ) {
-    return "Use admin commands in my private chat. Use /chatid inside the community group only.";
+    return "Use admin commands in my private chat\nUse /chatid in the community group";
   }
 
   switch (
     command.name
   ) {
     case "whoami":
-      return `Admin verified. Your Telegram user ID is ${message.from.id}.`;
+      return `Admin verified\nYour Telegram user ID is ${message.from.id}`;
 
     case "chatid": {
       if (
@@ -2820,7 +2823,7 @@ async function handleAdminCommand({
           "A36 Community"
       );
 
-      return `Community linked successfully. Chat ID: ${message.chat.id}`;
+      return `Community linked\nChat ID: ${message.chat.id}`;
     }
 
     case "status": {
@@ -3113,7 +3116,7 @@ async function handleAdminCommand({
           )
       );
 
-      return "Current A36 activity updated.";
+      return "Updated the A36 activity note";
     }
 
     case "clearactivity": {
@@ -3122,7 +3125,7 @@ async function handleAdminCommand({
         "config:current_activity"
       );
 
-      return "Current A36 activity cleared.";
+      return "Cleared the A36 activity note";
     }
 
     case "setpersona": {
@@ -3144,7 +3147,7 @@ async function handleAdminCommand({
           )
       );
 
-      return "Milo’s extra personality notes were updated.";
+      return "Updated Milo’s personality notes";
     }
 
     case "clearpersona": {
@@ -3153,7 +3156,7 @@ async function handleAdminCommand({
         "config:persona_notes"
       );
 
-      return "Extra personality notes cleared.";
+      return "Cleared Milo’s personality notes";
     }
 
     case "setengagement": {
@@ -3383,7 +3386,7 @@ async function handleAdminCommand({
                   item,
                 ]
               ) =>
-                `${date}: ${item.name} — ${item.why}`
+                `${date}: ${item.name}\n${item.why}`
             )
             .join(
               "\n\n"
@@ -3392,7 +3395,7 @@ async function handleAdminCommand({
               0,
               CFG.MAX_TEXT
             )
-        : "No custom holidays added. Built-in global and technology observances are active.";
+        : "No custom holidays yet\nThe built-in calendar is active";
     }
 
     case "testholiday": {
@@ -3477,7 +3480,7 @@ async function handleAdminCommand({
         message
       );
 
-      return "Your recent Milo conversation context was cleared.";
+      return "I cleared your recent chat context with Milo";
     }
 
     case "resetcooldowns": {
@@ -3486,7 +3489,7 @@ async function handleAdminCommand({
         message
       );
 
-      return "Your Milo testing cooldowns were reset.";
+      return "Reset your testing cooldowns";
     }
 
     case "pause": {
@@ -3496,7 +3499,7 @@ async function handleAdminCommand({
         "true"
       );
 
-      return "Milo is paused. Admin commands still work.";
+      return "Milo’s paused\nYou can still use admin commands";
     }
 
     case "resume": {
@@ -3506,12 +3509,12 @@ async function handleAdminCommand({
         "false"
       );
 
-      return "Milo is active again ⚡";
+      return "Milo’s back on";
     }
 
     case "adminhelp": {
       return [
-        "Milo admin commands:",
+        "Here’s what you can manage with Milo\n",
 
         "/whoami",
 
@@ -3580,7 +3583,7 @@ async function handleAdminCommand({
     }
 
     default:
-      return "Unknown admin command. Use /adminhelp.";
+      return "I don’t know that command\nUse /adminhelp for the list";
   }
 }
 
@@ -3785,7 +3788,7 @@ async function clearGreeting(env, requestedDate) {
   const response = await claimsRequest(env, "clear-greeting", { date });
   if (!response.ok) throw new Error("Greeting reservation reset failed");
   const { cleared } = await response.json();
-  return `Reset greeting state for ${date}. Cleared ${cleared} claim hold(s) and ${eventMarkers} calendar KV marker(s). Reset the observance KV marker.`;
+  return `Reset greeting state for ${date}\nCleared ${cleared} claim hold(s) and ${eventMarkers} calendar KV marker(s)\nCleared the observance KV marker`;
 }
 
 async function sendCalendarGreeting(env, force, scheduledTime) {
@@ -3805,7 +3808,7 @@ async function sendCalendarGreeting(env, force, scheduledTime) {
   const date = greetingDate(local);
   if (!force) {
     if (!Number.isSafeInteger(scheduledTime) || scheduledTime <= 0 || scheduledTime > now ||
-        local.hour !== await getHolidayHour(env)) return skip("It is not the greeting hour.");
+        local.hour !== await getHolidayHour(env)) return skip("It’s outside the greeting hour");
     const scheduled = await localDateParts(env, scheduledTime);
     if (greetingDate(scheduled) !== date || scheduled.hour !== local.hour) {
       return skip("The scheduled greeting window has passed.");
@@ -3813,7 +3816,7 @@ async function sendCalendarGreeting(env, force, scheduledTime) {
   }
 
   const item = selectGreeting(date);
-  if (!item) return skip("No calendar greeting is configured for today.");
+  if (!item) return skip("There’s no calendar greeting for today");
   const chatId = await getCommunityChatId(env);
   if (!chatId) return skip("Community chat is not linked.");
 
@@ -3848,7 +3851,7 @@ async function sendHolidayGreeting(env, force, scheduledTime) {
       return await sendCalendarGreeting(env, force, scheduledTime);
     } catch {
       console.error("Calendar greeting failed");
-      return { sent: false, message: "Calendar greeting could not be confirmed." };
+      return { sent: false, message: "I couldn’t confirm that the calendar greeting went through" };
     }
   }
   if (env.topics?.general === undefined) {
@@ -3886,7 +3889,7 @@ async function sendHolidayGreeting(env, force, scheduledTime) {
       sent: false,
 
       message:
-        "It is not the configured holiday greeting hour.",
+        "It’s outside the holiday greeting hour",
     };
   }
 
@@ -3928,7 +3931,7 @@ async function sendHolidayGreeting(env, force, scheduledTime) {
       sent: false,
 
       message:
-        "No observance is configured for today.",
+        "Nothing on the observance calendar today",
     };
   }
 
@@ -4066,7 +4069,7 @@ async function getTodayObservanceText(
         .join(
           "\n\n"
         )
-    : "There is no configured global or technology observance for today.";
+    : "Nothing on the observance calendar today";
 }
 
 async function observancesForDate(
@@ -4112,10 +4115,10 @@ async function observancesForDate(
         "Safer Internet Day",
 
       greeting:
-        "Happy Safer Internet Day 🛡️",
+        "Happy Safer Internet Day",
 
       why:
-        "It promotes a safer and more responsible internet, especially for young people.",
+        "Today’s about making the internet safer, especially for young people",
     });
   }
 
@@ -4133,10 +4136,10 @@ async function observancesForDate(
         "World Password Day",
 
       greeting:
-        "Happy World Password Day 🔑",
+        "Happy World Password Day",
 
       why:
-        "It encourages unique passwords and multi-factor authentication. ‘password123’ has had enough screen time.",
+        "Good day to check for reused passwords and turn on MFA",
     });
   }
 
@@ -4154,10 +4157,10 @@ async function observancesForDate(
         "Global Accessibility Awareness Day",
 
       greeting:
-        "Happy Global Accessibility Awareness Day ♿",
+        "It’s Global Accessibility Awareness Day",
 
       why:
-        "It focuses attention on digital access and inclusion for people with disabilities.",
+        "Today’s about making digital tools work for people with disabilities",
     });
   }
 
@@ -4175,10 +4178,10 @@ async function observancesForDate(
         "Software Freedom Day",
 
       greeting:
-        "Happy Software Freedom Day 🧑‍💻",
+        "Happy Software Freedom Day",
 
       why:
-        "It celebrates free and open-source software, open standards and collaborative technology communities.",
+        "Today’s for free and open-source software, open standards and the people who build together",
     });
   }
 
@@ -4196,10 +4199,10 @@ async function observancesForDate(
         "Ada Lovelace Day",
 
       greeting:
-        "Happy Ada Lovelace Day 🧠",
+        "Happy Ada Lovelace Day",
 
       why:
-        "It celebrates the achievements of women in science, technology, engineering and mathematics.",
+        "Today’s for the women doing great work in science, tech, engineering and math",
     });
   }
 
@@ -4216,10 +4219,10 @@ async function observancesForDate(
         "Programmers’ Day",
 
       greeting:
-        "Happy Programmers’ Day 👨‍💻",
+        "Happy Programmers’ Day",
 
       why:
-        "It is celebrated on the 256th day because one byte can represent 256 distinct values.",
+        "It’s day 256 of the year, one for every value a byte can hold",
     });
   }
 
@@ -4533,7 +4536,7 @@ function parseHoliday(
         ),
 
       greeting:
-        `Happy ${name} 🎉`,
+        `Happy ${name}`,
 
       why:
         why.slice(

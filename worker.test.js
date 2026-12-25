@@ -249,7 +249,7 @@ test("cleargreeting resets the local day hold and all matching KV pages", async 
   await send("/holidaytoday", dm);
   assert.match(calls.at(-1).body.text, /already reserved/);
   await send("/cleargreeting", dm, 2);
-  assert.match(calls.at(-1).body.text, /2026-12-25.*1 claim hold\(s\) and 0 calendar KV marker/);
+  assert.match(calls.at(-1).body.text, /2026-12-25\nCleared 1 claim hold\(s\) and 0 calendar KV marker/);
   await send("/holidaytoday", dm, 3);
   assert.match(calls.at(-2).body.text, /^Merry Christmas/);
 
@@ -386,11 +386,13 @@ test("AI replies, quota, fallback and log redaction", async t => {
 
 test("hourly cron sends one daily prompt", async t => {
   const {env,calls,db} = fixture(t);
+  t.mock.method(Date, "now", () => Date.UTC(2026, 11, 24, 19));
   db.set("config:holidays_enabled","false");
   env.COMMUNITY_UTC_OFFSET_MINUTES = "0";
-  env.PROMPT_POST_HOUR_LOCAL = String(new Date().getUTCHours());
+  env.PROMPT_POST_HOUR_LOCAL = "19";
   for (let i=0;i<2;i++) await worker.scheduled({},env,{waitUntil:p=>t.work=p}).then(()=>t.work);
   assert.deepEqual(calls.map(c=>c.method),["sendMessage"]);
+  assert.equal(calls[0].body.text, "What are you building this week?\nDrop it in one line");
 });
 
 test("greeting cooldown uses a short deadline with a valid KV TTL", async t => {
@@ -623,11 +625,22 @@ test("official commands, aliases, help and keyboards agree", async t => {
     }
     if (["earn","grants","bounties","opportunities"].includes(command)) {
       assert.equal(reply.reply_markup.inline_keyboard[0][0].url,"https://earn.a36labs.com");
-      assert.match(reply.text,/Sponsors independently/);
+      assert.match(reply.text,/Each sponsor picks winners, approves submissions and handles payouts/);
     }
   }
   assert.equal(calls.filter(c=>c.method==="sendMessage").length,expected.length);
   for (const command of expected) assert.ok(calls.at(-1).body.text.includes("/"+command));
+});
+
+test("public and admin help and greeting replies have no em or en dashes", async t => {
+  const {calls,send} = fixture(t);
+  await send("/help", dm, 1);
+  assert.match(calls.at(-1).body.text, /^Hey, I’m Milo\nHere’s what I can help with\n\n\/start · Meet Milo/);
+  await send("/adminhelp", dm, 2);
+  await send("/testholiday 12-25", dm, 3);
+  await send("gm", {}, 4);
+  assert.equal(calls.length, 4);
+  for (const {body} of calls) assert.doesNotMatch(body.text, /[\u2013\u2014]/u);
 });
 
 test("deterministic questions use official sources with no live claims", async t => {
@@ -639,7 +652,7 @@ test("deterministic questions use official sources with no live claims", async t
     ["Where are the next hackathons?","https://a36labs.com/events"],
     ["Any meetups this week?","https://a36labs.com/events"],
     ["How do milestone-based grants work?","https://earn.a36labs.com"],
-    ["Who approves submissions and payouts?","Sponsors independently"],
+    ["Who approves submissions and payouts?","Each sponsor picks winners, approves submissions and handles payouts"],
     ["How can we collaborate with A36?","partnerships@a36labs.com"],
     ["What’s the latest funding news?","https://t.me/A36Global/2973"],
     ["Where is the A36 newsletter?","https://a36signal.substack.com"],
@@ -1007,6 +1020,7 @@ test("hourly :30 trigger, repeated and concurrent events share one attempt",asyn
   const {env,advance,tick,requests,calls,db,reads,writes,data}=briefingFixture(t);
   advance(1800000);
   const row=reviewedStory(data.generated_at);
+  row.headline += " \u2014 a closer look";
   data.stories=[row];
   await Promise.all(Array.from({length:8},()=>tick()));
   await tick();
@@ -1023,6 +1037,7 @@ test("hourly :30 trigger, repeated and concurrent events share one attempt",asyn
   assert.ok(!body.parse_mode && !body.reply_parameters);
   assert.match(body.text,/Selected news · Synced 2027-01-15 09:30:00 UTC/);
   assert.match(body.text,/Wikimedia Diff · single-source/);
+  assert.ok(body.text.split("\n").includes(row.headline));
   assert.ok(body.text.includes(row.summary));
   assert.ok(body.text.includes(row.url));
   const {attempt,items}=JSON.parse(db.get(slotKey));
@@ -1340,7 +1355,7 @@ test("Ask Radar distinguishes fresh no-match from stale, failed or malformed res
   const {env,send,calls,data}=askFixture(t);
   env.NEWS_READER.fetch=()=>Response.json({...data,stories:[]});
   await send("/askradar acme",dm);
-  assert.match(calls[0].body.text,/No matching recent stories were found in Radar’s available coverage/);
+  assert.match(calls[0].body.text,/Nothing in Radar’s recent coverage matches those keywords/);
   const failures=[
     ()=>Response.json({...data,generated_at:newsTime-2700,stories:[]}),
     ()=>Response.json({...data,stories:[{...story(),published:newsTime-50401,expires_at:newsTime-1}]}),

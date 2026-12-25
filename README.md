@@ -239,7 +239,7 @@ Before upgrading, set `ADMIN_USER_ID` from a trusted record of the owner's numer
 
 Preserve the current valid Telegram webhook secret during the code upgrade. Verify the numeric ID with private /whoami and /status before retiring legacy settings. For rotation, prepare a coordinated Worker secret change and authorized registration at the verified canonical origin, then check delivery and pending updates. A mismatch causes 401 responses until both sides agree. Keep pending updates and restore both settings together if rollback is needed. Use a random secret of 32 or more URL-safe characters (letters, digits, hyphen and underscore). If the old public setup route may have been abused, review the webhook destination and rotate the secret during an authorized re-registration.
 
-Management is optional. Generate `MANAGEMENT_TOKEN` independently from 32 random bytes encoded as unpadded base64url. Store it as a Worker secret and configure `WEBHOOK_ORIGIN` as a canonical HTTPS origin such as `https://milo.example.org` without a trailing slash. Send `Authorization: Bearer <management-token>` over HTTPS. Never use query strings. Management returns 401 for missing credentials, reuse of any configured API or webhook secret, or tokens outside 32–256 URL-safe characters with at least eight distinct characters.
+Management is optional. Generate `MANAGEMENT_TOKEN` independently from 32 random bytes encoded as unpadded base64url. Store it as a Worker secret and configure `WEBHOOK_ORIGIN` as a canonical HTTPS origin such as `https://milo.example.org` without a trailing slash. Send `Authorization: Bearer <management-token>` over HTTPS. Never use query strings. Management returns 401 for missing credentials, reuse of any configured API or webhook secret, or tokens outside 32 to 256 URL-safe characters with at least eight distinct characters.
 
 | Route | Purpose |
 | --- | --- |
@@ -280,7 +280,7 @@ Use verified Telegram thread IDs from the linked group. Read the numeric `messag
 | Signal | `TOPIC_SIGNAL_ID` | /signal and /newsletter |
 | Base Layer | `TOPIC_BASE_LAYER_ID` | /podcast |
 
-**Migration requirement** — set `TOPIC_GENERAL_ID` to the verified thread ID or the literal `default` for an unthreaded General destination. A blank value blocks scheduled posts and private owner /prompt, /announce and /holidaytoday publications. Incoming messages without a thread ID count as General. Replies always preserve the incoming thread, even when General has a numeric setting.
+During migration, set `TOPIC_GENERAL_ID` to the verified thread ID or the literal `default` for an unthreaded General destination. A blank value blocks scheduled posts and private owner /prompt, /announce and /holidaytoday publications. Incoming messages without a thread ID count as General. Replies always preserve the incoming thread, even when General has a numeric setting.
 
 Specialized topics accept their own commands, common commands such as /links and /help, and directly addressed, relevant questions. Other conversations stay in place without a reply. Unknown threads stay silent. An authorized group member can still use /forgetme there to erase personal context without a public confirmation. Verify mappings after a group migration or topic recreation. The Worker cannot check whether an ID belongs to the intended topic offline.
 
@@ -438,28 +438,43 @@ Use administrator commands privately except for /chatid in the intended group.
 
 ## Examples
 
+### Christmas greeting
+
+```text
+Merry Christmas everyone 🎄
+A day for getting together and giving a little
+hope you get good food, good people and a proper break today
+```
+
+### Daily prompt
+
+```text
+What are you building this week?
+Drop it in one line
+```
+
 ### Add organization knowledge
 
 ```text
-/setknowledge residency | Applications for the new residency will open soon.
+/setknowledge residency | We’ll open applications for the new residency soon
 ```
 
 ### Update current activity
 
 ```text
-/setactivity A36 Labs is organizing a builder meetup this month.
+/setactivity We’re putting together a builder meetup this month
 ```
 
 ### Add a recurring observance
 
 ```text
-/setholiday 08-12 | Open Source Community Day | A day to celebrate open collaboration and community-led software.
+/setholiday 08-12 | Open Source Community Day | A day for the people who build software out in the open
 ```
 
 ### Add a one-time observance
 
 ```text
-/setholiday 2026-11-08 | Diwali | Diwali celebrates light, renewal and hope over darkness.
+/setholiday 2026-11-08 | Diwali | The festival of lights is about light winning over darkness
 ```
 
 ### Set India timezone
@@ -513,7 +528,7 @@ Existing General, Radar and private owner restrictions, pauses, cooldowns
 and deduplication still apply. /radar and conversational questions keep
 official answers. A disabled /news keeps its official answer too. When
 enabled, missing bindings, reader errors, malformed responses, timeouts
-(two seconds), generation age outside 0–2,699 seconds or expired results
+(two seconds), generation age outside 0 to 2,699 seconds or expired results
 give an unavailable reply and the official channel. A fresh empty result
 is explicit. Compact JSON is capped at 32 KiB. Up to three whole stories
 fit within 3,900 UTF-16 units with an omission notice if needed.

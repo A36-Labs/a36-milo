@@ -41,7 +41,7 @@ const descriptions = {
   partnerships: "Discuss a partnership", signal: "Read A36 Signal",
   newsletter: "Subscribe to the newsletter", podcast: "Find the Base Layer podcast",
   radar: "Find A36 Radar updates", news: "Find technology and funding news",
-  askradar: "Search recent Radar stories with 1–3 keywords",
+  askradar: "Search recent Radar stories with 1 to 3 keywords",
   today: "See today’s observance", links: "Official links and social accounts",
   rules: "Community guidelines", forgetme: "Clear your personal context",
   help: "List available commands",
@@ -51,18 +51,19 @@ export const PUBLIC_COMMANDS = Object.entries(descriptions).map(([command, descr
   ({ command, description }));
 
 const answers = {
-  start: "I’m Milo, the A36 Labs community manager. Use /help to see what I can answer.",
-  about: `A36 Labs is a global builder ecosystem connecting founders, developers, investors and technology communities. ${urls.website}`,
+  start: "Hey, I’m Milo from A36 Labs\nType /help to see what I can help with",
+  about: `A36 Labs brings founders, developers, investors and tech communities together around the world\n${urls.website}`,
   community: `Join the Telegram community: ${urls.community}\nOfficial announcements: ${urls.channel}`,
-  events: `Find hackathons, meetups, founder gatherings and ecosystem programs at ${urls.events}.\nFor updates, join the Telegram community at ${urls.community} or subscribe to A36 Signal at ${urls.signal}.`,
-  earn: `A36 Earn lists grants, milestone-based grants, bounties and other builder opportunities. Check listings at ${urls.earn}. Sponsors independently select winners, approve submissions and handle payouts.`,
-  partner: "For partnerships or sponsorships, email partnerships@a36labs.com.",
+  events: `Hackathons, meetups, founder gatherings and builder programs\n${urls.events}\n\nGet updates in the community at ${urls.community} or on A36 Signal at ${urls.signal}`,
+  earn: `Find grants, milestone-based grants, bounties and other ways to earn as a builder\n${urls.earn}\n\nEach sponsor picks winners, approves submissions and handles payouts`,
+  partner: "Want to partner with or sponsor A36 Labs?\nEmail partnerships@a36labs.com",
   signal: `Read or subscribe to A36 Signal, the A36 Labs newsletter: ${urls.signal}`,
-  podcast: `Base Layer is the A36 Labs podcast featuring founders, builders and investors. Find it on YouTube: ${urls.youtube}`,
-  radar: `A36 Radar covers technology, AI, blockchain, crypto, venture capital, funding, investment and global industry news. Follow Radar on Telegram: ${urls.radar}\nOr on Discord: ${urls.radarDiscord}`,
+  podcast: `Base Layer is the A36 Labs podcast with founders, builders and investors\nWatch on YouTube: ${urls.youtube}`,
+  radar: `Catch up on tech, AI, blockchain, crypto, VC, funding, investment and industry news from around the world\nFollow Radar on Telegram: ${urls.radar}\nOr on Discord: ${urls.radarDiscord}`,
   links,
-  rules: "Be respectful. Avoid spam, unsolicited messages, fake opportunities and token promotions.",
-  help: PUBLIC_COMMANDS.map(({command, description}) => `/${command} — ${description}`).join("\n"),
+  rules: "Be kind to each other\nSkip the spam, unsolicited DMs, fake opportunities and token promos",
+  help: "Hey, I’m Milo\nHere’s what I can help with\n\n" +
+    PUBLIC_COMMANDS.map(({command, description}) => `/${command} · ${description}`).join("\n"),
 };
 
 const keyboards = {
